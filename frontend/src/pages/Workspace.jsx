@@ -157,8 +157,8 @@ function ReferencePanel({ editing = false }) {
             </div>
             {ref.image_source || ref.image_page ? (
               <div className="meta">
-                圖片來自：{ref.image_source || '相關報導'}
-                {ref.image_page ? <> · <a href={ref.image_page} target="_blank" rel="noreferrer">原報導</a></> : null}
+                圖片：{ref.image_source || 'Pexels'}
+                {ref.image_page ? <> · <a href={ref.image_page} target="_blank" rel="noreferrer">照片頁</a></> : null}
                 {' · '}<button className="link" type="button" disabled={locked} onClick={() => setPicking(true)}>換一張</button>
               </div>
             ) : null}
@@ -185,10 +185,10 @@ function ReferencePanel({ editing = false }) {
         ) : (
           <p className="meta">
             這則新聞沒有圖片，目前只參考內容。
-            {' '}<button className="link" type="button" disabled={locked} onClick={() => setPicking(true)}>找相關報導的圖片</button>
+            {' '}<button className="link" type="button" disabled={locked} onClick={() => setPicking(true)}>用關鍵字找圖片</button>
           </p>
         )}
-        {picking ? <PicturePicker item={ref} onClose={() => setPicking(false)} onPick={pickPicture} /> : null}
+        {picking ? <PicturePicker item={ref} keyword={state.research.query} onClose={() => setPicking(false)} onPick={pickPicture} /> : null}
         {state.templateId ? <p className="meta">目前套用了圖片模板，模板會優先當底圖。</p> : null}
         {editing ? <p className="meta">圖片用法改了之後，按「換一個版本」重新產生圖卡。</p> : null}
       </div>

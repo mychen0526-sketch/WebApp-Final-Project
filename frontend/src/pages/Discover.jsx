@@ -11,7 +11,7 @@ const isNewsio = (item) => item.source === 'Newsio' && (item.url || '').startsWi
 const sourceLine = (item) => [isNewsio(item) ? '資料來源：Newsio' : item.source, item.published].filter(Boolean).join(' · ')
 
 // One search result: the publisher's lead picture, headline, source and date.
-export function NewsCard({ item, onOpen, onUse, compact = false, selected = false }) {
+export function NewsCard({ item, onOpen, onUse, compact = false, selected = false, keyword = '' }) {
   const [picking, setPicking] = useState(false)
   return (
     <article className={`news-card${compact ? ' is-compact' : ''}${selected ? ' on' : ''}`}>
@@ -28,11 +28,11 @@ export function NewsCard({ item, onOpen, onUse, compact = false, selected = fals
               {compact ? null : <button className="btn" type="button" onClick={() => onUse(item, 'blend')}>AI 融合</button>}
             </>
           ) : null}
-          {item.image_url ? null : <button className="btn primary" type="button" onClick={() => setPicking(true)}>找新聞圖片</button>}
+          {item.image_url ? null : <button className="btn primary" type="button" onClick={() => setPicking(true)}>找圖片</button>}
           <button className="btn" type="button" onClick={() => onUse(item, 'ai')}>只用內容</button>
         </div>
       </div>
-      {picking ? <PicturePicker item={item} onClose={() => setPicking(false)} onPick={(picked, mode) => { setPicking(false); onUse(picked, mode) }} /> : null}
+      {picking ? <PicturePicker item={item} keyword={keyword} onClose={() => setPicking(false)} onPick={(picked, mode) => { setPicking(false); onUse(picked, mode) }} /> : null}
     </article>
   )
 }
@@ -64,7 +64,7 @@ export function DiscoverPage() {
         <p className="meta" style={{ marginTop: 8 }}>
           {research.backend ? `來源：${BACKEND_LABEL[research.backend] || research.backend} · ` : ''}
           {research.backend === 'newsio'
-            ? 'Newsio 提供自己撰寫的標題與摘要，不含圖片；可按「找新聞圖片」從相關報導挑一張（圖卡標註圖片來源），或只用內容配 AI 底圖。文案會附 Newsio 引用來源。'
+            ? 'Newsio 提供自己撰寫的標題與摘要，不含圖片；可按「找圖片」用關鍵字挑一張圖庫照片（圖卡標註攝影師與 Pexels），或只用內容配 AI 底圖。文案會附 Newsio 引用來源。'
             : '圖片取自原始媒體的分享圖（og:image），圖卡上會標註出處。'}
           {` · ${research.query.length}/${QUERY_MAX} 字`}
         </p>
@@ -78,7 +78,7 @@ export function DiscoverPage() {
           </div>
           <div className="news-grid">
             {research.results.map((item) => (
-              <NewsCard key={item.url} item={item} onOpen={setPicked} onUse={useSource} />
+              <NewsCard key={item.url} item={item} keyword={research.query} onOpen={setPicked} onUse={useSource} />
             ))}
           </div>
         </>

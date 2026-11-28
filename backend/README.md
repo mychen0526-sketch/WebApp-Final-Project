@@ -133,7 +133,7 @@ generation_failed ─重試→┘                        scheduled ─取消→ 
 
 **Newsio**（`services/newsio.py`，依 Newsio Partner API v1 規格 2026-11-26）：`GET /v1/search?q=…&lang=zh-TW&sortby=relevance&fields=`，先查近 `NEWSIO_DAYS` 天，沒有結果再查全部歷史。金鑰只在後端、只放 `Authorization` 標頭（不可放網址、不可放前端）。結果是 Newsio 自己寫的標題與摘要，`source` 一律是 `Newsio`、`url` 是 Newsio 文章頁、**沒有圖片**（規格不提供媒體圖片），所以只能「只用內容」配 AI 底圖；貼文最後附引用區塊（合約要求的標示，見下方「引用來源」）。不取 `analysis`，避免把 Newsio 分析當事實呈現。錯誤一律轉成中文訊息；429 依 `Retry-After` 重試一次（≤5 秒），500／503 重試一次。**下架同步**：排程每小時（本機在 scheduler、Lambda 在 `refresh_tokens` 排程）呼叫 `/v1/changes?since=<26 小時前>`，引用到 `removed` 新聞的貼文，`canvas_json.reference` 改成 `null` 並加 `reference_note`（合約要求 24 小時內刪除副本）；已發布到社群平台的文案不會被改。
 
-**找新聞圖片**（`POST /api/research/pictures`）：Newsio 沒有圖片。使用者按「找新聞圖片」時，用 `PICTURE_SEARCH`（預設 auto：有 `TAVILY_API_KEY` 用 Tavily，否則 Bing News RSS）以新聞標題搜尋相關報導，只回有分享圖（og:image）的結果讓使用者挑。挑中的圖放進 `reference.image_url`，媒體名稱與報導頁放進 `image_source`／`image_page`，之後照原本的 `photo`／`blend` 流程（SafeFetcher 下載、裁 1080²）。圖卡的「圖片來源」標那家媒體；文案的引用來源仍是 Newsio。Bing RSS 的條款只允許顯示結果，公開使用建議設 Tavily。
+**找圖片**（`POST /api/research/pictures`，`services/pexels.py`）：Newsio 沒有圖片。使用者按「找圖片」後，用關鍵字（預設是趨勢情報的搜尋詞）搜尋 Pexels 的免費圖庫（正方形、`locale=zh-TW`），挑一張放進 `reference.image_url`。`image_source` 是「<攝影師> · Pexels」、`image_page` 是 Pexels 的照片頁，之後走原本的 `photo`／`blend` 流程（SafeFetcher 下載、裁成 1080²）。圖卡的「圖片來源」標攝影師與 Pexels；文案的引用來源仍是 Newsio。挑圖視窗依 Pexels 的規範放「Photos provided by Pexels」連結，攝影師名稱連到照片頁。需要 `PEXELS_API_KEY`（免費，預設每小時 200 次、每月 2 萬次）；沒設時按鈕會顯示「伺服器沒有設定圖片搜尋」。
 
 **引用來源**（`generation.py` 的 `source_block`）：有 `reference` 時，貼文最後（hashtag 之前）加上：
 

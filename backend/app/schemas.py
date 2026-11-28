@@ -80,8 +80,8 @@ class Reference(BaseModel):
     published: str | None = Field(default=None, max_length=60)
     summary: str = Field(default="", max_length=1500)
     image_url: str | None = Field(default=None, max_length=2000)
-    # When the picture comes from another article than the text (Newsio text has no pictures, so
-    # the user picks one from a publisher's report of the same story): that publisher and page.
+    # When the picture does not come from the article itself (Newsio has no pictures, so the user
+    # picks a keyword stock photo): its credit ("<photographer> · Pexels") and photo page.
     image_source: str = Field(default="", max_length=120)
     image_page: str | None = Field(default=None, max_length=2000)
 
@@ -95,7 +95,7 @@ class Reference(BaseModel):
 
 class PicturesIn(BaseModel):
     query: str = Field(max_length=200)
-    limit: int = Field(default=6, ge=1, le=8)
+    limit: int = Field(default=12, ge=1, le=30)
 
     _query = field_validator("query")(_strip_required)
 

@@ -264,38 +264,88 @@ def test_citation_in_english_and_without_link():
     assert "🔗" not in with_source("Body.", _ref(), link=False)
 
 
-# ---------------------------------------------------------------- 找新聞圖片 for Newsio articles
-def test_picture_search_returns_only_results_with_pictures(client, services):
-    body = client.post("/api/research/pictures", json={"query": ROW["headline"]}).json()
+# ---------------------------------------------------------------- 找圖片: keyword stock photos (Pexels)
+PEXELS_PHOTO = {
+    "id": 2014422,
+    "url": "https://www.pexels.com/photo/brown-rocks-2014422/",
+    "photographer": "Joey Farina",
+    "photographer_url": "https://www.pexels.com/@joey",
+    "alt": "Brown Rocks",
+    "src": {
+        "original": "https://images.pexels.com/photos/2014422/a.jpeg",
+        "large2x": "https://images.pexels.com/photos/2014422/a.jpeg?w=940&h=650&dpr=2",
+        "medium": "https://images.pexels.com/photos/2014422/a.jpeg?h=350",
+    },
+}
+
+
+def test_pexels_search_request_and_mapping():
+    from app.services.pexels import PexelsPictures
+
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"photos": [PEXELS_PHOTO, {"url": "http://x", "src": {}}]})
+
+    got = PexelsPictures("px-key", transport=httpx.MockTransport(handler)).search(" 半導體 晶片 ", 5)
+    req = seen[0]
+    assert req.headers["Authorization"] == "px-key" and "px-key" not in str(req.url)  # raw key, no Bearer
+    assert dict(req.url.params) == {"query": "半導體 晶片", "per_page": "5", "orientation": "square", "locale": "zh-TW"}
+    assert got == [{
+        "image_url": PEXELS_PHOTO["src"]["large2x"],
+        "thumb_url": PEXELS_PHOTO["src"]["medium"],
+        "image_source": "Joey Farina · Pexels",
+        "image_page": PEXELS_PHOTO["url"],
+        "photographer": "Joey Farina",
+        "photographer_url": "https://www.pexels.com/@joey",
+        "alt": "Brown Rocks",
+    }]
+
+
+@pytest.mark.parametrize(("status", "words"), [(429, "每小時 200 次"), (401, "金鑰"), (500, "稍後再試")])
+def test_pexels_errors_are_chinese(status, words):
+    from app.services.pexels import PexelsPictures
+
+    with pytest.raises(ResearchError, match=words):
+        PexelsPictures("k", transport=httpx.MockTransport(lambda r: httpx.Response(status, json={}))).search("AI")
+
+
+def test_pictures_endpoint(client, services):
+    body = client.post("/api/research/pictures", json={"query": "半導體"}).json()
     assert body["backend"] == "mock" and len(body["results"]) == 3
-    first = body["results"][0]
-    assert first["image_url"].startswith("https://") and first["image_source"] == "示範新聞網"
-    assert first["image_page"] == "https://example.com/news/1"
+    assert body["results"][0]["image_source"].endswith("· Pexels")
     assert client.post("/api/research/pictures", json={"query": "  "}).status_code == 422
     assert client.post("/api/research/pictures", json={"query": "x" * 201}).status_code == 422
-
-
-def test_picture_search_can_be_off(client, services):
     services.pictures = None
-    assert client.post("/api/research/pictures", json={"query": "AI"}).status_code == 503
+    resp = client.post("/api/research/pictures", json={"query": "AI"})
+    assert resp.status_code == 503 and "PEXELS_API_KEY" in resp.json()["message"]
 
 
-def test_newsio_text_with_a_publisher_picture_credits_both(client, services):
+def test_build_pictures_needs_a_pexels_key():
+    from app.services.pexels import PexelsPictures, build_pictures
+
+    assert build_pictures(Settings(_env_file=None, mock_ai=False)) is None
+    assert isinstance(build_pictures(Settings(_env_file=None, mock_ai=False, pexels_api_key="k")), PexelsPictures)
+    assert build_pictures(Settings(_env_file=None, mock_ai=False, pexels_api_key="k", picture_search="off")) is None
+
+
+def test_newsio_text_with_a_pexels_photo_credits_both(client, services):
     from .conftest import jpeg_bytes
 
-    photo = "https://cdn.example.com/chip.jpg"
+    photo = PEXELS_PHOTO["src"]["large2x"]
     services.fetcher.add(photo, jpeg_bytes())
     ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
-    ref.update(image_url=photo, image_source="示範科技報", image_page="https://example.com/news/2")
+    ref.update(image_url=photo, image_source="Joey Farina · Pexels", image_page=PEXELS_PHOTO["url"])
     post = create_post(client, reference=ref, image_mode="photo")
     canvas = post["canvas_json"]
-    assert canvas["image_mode"] == "photo" and canvas["credit"] == "圖片來源：示範科技報"
+    assert canvas["image_mode"] == "photo" and canvas["credit"] == "圖片來源：Joey Farina · Pexels"
     assert [i["source"] for i in post["images"]] == ["reference"]
     assert "📰 引用來源｜Newsio" in post["caption_linkedin"]  # the text is still cited to Newsio
-    assert "示範科技報" not in post["caption_linkedin"]
+    assert "Pexels" not in post["caption_linkedin"]
 
     blend = create_post(client, reference=ref, image_mode="blend")
-    assert blend["canvas_json"]["credit"].startswith("圖片來源：示範科技報")
+    assert blend["canvas_json"]["credit"].startswith("圖片來源：Joey Farina · Pexels")
 
 
 def test_picture_page_must_be_http(client):

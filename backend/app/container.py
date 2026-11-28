@@ -12,7 +12,8 @@ from .services.platforms.linkedin import LinkedInPublisher
 from .services.platforms.mock import MockPublisher
 from .services.platforms.threads import ThreadsPublisher
 from .services.progress import ProgressHub
-from .services.research import Research, build_picture_search, build_research
+from .services.pexels import build_pictures
+from .services.research import Research, build_research
 from .services.webfetch import Fetcher, SafeFetcher
 from .services.storage import MemoryStorage, Storage, SupabaseStorage
 from .services.tokens import TokenCipher
@@ -28,8 +29,8 @@ class Services:
     progress: ProgressHub = field(default_factory=ProgressHub)
     # News search (趨勢情報) and the downloader for the pictures it finds. Tests swap both.
     research: Research | None = None
-    # Finds publisher pictures for articles that have none (Newsio). Tests swap it.
-    pictures: Research | None = None
+    # Keyword stock photos (Pexels) for posts whose article has no picture (Newsio). Tests swap it.
+    pictures: object | None = None
     fetcher: Fetcher = field(default_factory=SafeFetcher)
     # Encrypts social access tokens at rest (built from settings when not given)
     tokens: TokenCipher | None = None
@@ -104,5 +105,5 @@ def build_services(settings: Settings) -> Services:
         ai=ai,
         publishers=publishers,
         research=build_research(settings),
-        pictures=build_picture_search(settings),
+        pictures=build_pictures(settings),
     )

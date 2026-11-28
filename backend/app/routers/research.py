@@ -37,22 +37,13 @@ def research(body: ResearchIn, _: str = Depends(get_current_user), services: Ser
 
 @router.post("/research/pictures")
 def pictures(body: PicturesIn, _: str = Depends(get_current_user), services: Services = Depends(get_services)):
-    """Publisher pictures for a story whose article has none (Newsio). The user picks one; it then
-    travels as `reference.image_url` with `image_source` / `image_page` as the photo credit.
-    Only the picture is used: the text and citation stay with the original reference."""
+    """Keyword stock photos (Pexels) for a post. The user picks one; it travels as
+    `reference.image_url` with `image_source` ("<photographer> · Pexels") / `image_page` (the Pexels
+    photo page) as the card credit. Only the picture is used: text and citation stay with the article."""
     if services.pictures is None:
-        raise ServiceUnavailable("伺服器已關閉新聞圖片搜尋（PICTURE_SEARCH=off）")
+        raise ServiceUnavailable("伺服器沒有設定圖片搜尋（PEXELS_API_KEY）")
     try:
-        found = services.pictures.search(body.query, body.limit + 4)  # some results have no picture
+        results = services.pictures.search(body.query, body.limit)
     except ResearchError as exc:
-        raise SearchFailed(str(exc).replace("新聞搜尋", "新聞圖片搜尋")) from exc
-    seen: set[str] = set()
-    results = []
-    for ref in found:
-        if not ref.image_url or ref.image_url in seen:
-            continue
-        seen.add(ref.image_url)
-        results.append({"image_url": ref.image_url, "image_source": ref.source, "image_page": ref.url, "title": ref.title})
-        if len(results) >= body.limit:
-            break
+        raise SearchFailed(str(exc)) from exc
     return {"backend": services.pictures.name, "results": results}

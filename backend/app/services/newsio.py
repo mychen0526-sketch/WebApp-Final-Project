@@ -86,6 +86,8 @@ class NewsioClient:
                     self.sleep(2)
                     continue
                 raise ResearchError(last)
+            if code == "history_out_of_plan":
+                raise ResearchError("查詢的時間範圍超出 Newsio 方案可查的歷史，請通知管理員調整 NEWSIO_DAYS")
             if code == "query_too_long":
                 raise ResearchError(f"搜尋關鍵字最多 {QUERY_MAX} 字")
             if resp.status_code == 400:
@@ -138,11 +140,15 @@ class NewsioResearch:
 
     name = "newsio"
 
-    def __init__(self, client: NewsioClient, lang: str = "zh-TW", days: int = 90, plan_max: int = 100) -> None:
+    def __init__(self, client: NewsioClient, lang: str = "zh-TW", days: int = 90, plan_max: int = 100, plan_days: int = 0) -> None:
         self.client = client
         self.lang = lang if lang in ("en", "zh-TW") else "zh-TW"
-        self.days = max(0, days)
+        # plan_days: history the plan can query (Sandbox 30 days, §5; 0 = no limit). Asking for more
+        # is a 403 history_out_of_plan, so stay inside it and never fall back to "all history".
         self.plan_max = plan_max
+        self.plan_days = max(0, plan_days)
+        days = max(0, days)
+        self.days = min(days or self.plan_days, self.plan_days) if self.plan_days else days
 
     def _params(self, query: str, limit: int, recent: bool) -> dict:
         params = {
@@ -159,7 +165,7 @@ class NewsioResearch:
     def search(self, query, limit=8):
         body = self.client.get("/search", self._params(query, limit, recent=True))
         rows = body.get("data") or []
-        if not rows and self.days:  # nothing recent: older coverage beats an empty page
+        if not rows and self.days and not self.plan_days:  # nothing recent: older coverage beats an empty page
             rows = self.client.get("/search", self._params(query, limit, recent=False)).get("data") or []
         refs, seen = [], set()
         for row in rows:

@@ -302,8 +302,8 @@ def build_research(settings) -> Research | None:
         from .newsio import NewsioClient, NewsioResearch
 
         client = NewsioClient(settings.newsio_api_key, settings.newsio_base_url)
-        plan_max = 10 if settings.newsio_api_key.startswith("nk_test_") else 100
-        return NewsioResearch(client, settings.newsio_lang, settings.newsio_days, plan_max)
+        sandbox = settings.newsio_api_key.startswith("nk_test_")  # §5: max 10 per call, 30 days of history
+        return NewsioResearch(client, settings.newsio_lang, settings.newsio_days, 10 if sandbox else 100, 29 if sandbox else 0)
     if mode == "tavily" and settings.tavily_api_key:
         return TavilyResearch(settings.tavily_api_key, fetcher)
     return RssResearch(fetcher, settings.search_market)

@@ -76,6 +76,21 @@ def test_search_caps_max_to_plan_and_falls_back_to_all_history_when_recent_is_em
     assert len(refs) == 1
 
 
+def test_sandbox_stays_inside_its_history_and_does_not_fall_back():
+    seen = []
+
+    def handler(request):
+        seen.append(dict(request.url.params))
+        return ok([])
+
+    research = NewsioResearch(make_client(handler), days=90, plan_max=10, plan_days=29)
+    assert research.days == 29 and research.search("x", 5) == []
+    assert len(seen) == 1
+    start = datetime.fromisoformat(seen[0]["from"].replace("Z", "+00:00"))
+    assert (datetime.now(timezone.utc) - start).days <= 29
+    assert NewsioResearch(make_client(handler), days=0, plan_days=29).days == 29
+
+
 def test_rows_without_headline_or_https_url_are_skipped():
     bad = [{**ROW, "headline": ""}, {**ROW, "url": "javascript:alert(1)"}, ROW, ROW]
     refs = NewsioResearch(make_client(lambda r: ok(bad))).search("AI", 8)
@@ -102,6 +117,7 @@ def test_429_short_retry_after_is_retried_once():
         (401, {"error": {"code": "invalid_key"}}, "金鑰"),
         (403, {"error": {"code": "scope_missing"}}, "金鑰"),
         (400, {"error": {"code": "query_too_long"}}, "200 字"),
+        (403, {"error": {"code": "history_out_of_plan"}}, "NEWSIO_DAYS"),
         (400, {"error": {"code": "invalid_parameter", "message": "Unknown parameter"}}, "換個寫法"),
         (500, {"error": {"code": "internal_error"}}, "稍後再試"),
         (503, {"error": {"code": "unavailable"}}, "換個關鍵字"),
@@ -135,7 +151,7 @@ def test_auto_prefers_newsio_when_key_is_set():
     settings = Settings(_env_file=None, newsio_api_key=KEY, tavily_api_key="t", mock_ai=False)
     assert settings.search_mode == "newsio"
     research = build_research(settings)
-    assert research.name == "newsio" and research.plan_max == 10  # nk_test_ = Sandbox
+    assert research.name == "newsio" and research.plan_max == 10 and research.days == 29  # nk_test_ = Sandbox
     assert Settings(_env_file=None, tavily_api_key="t", mock_ai=False).search_mode == "tavily"
     assert build_research(Settings(_env_file=None, search_backend="newsio", newsio_api_key="")) is None
 

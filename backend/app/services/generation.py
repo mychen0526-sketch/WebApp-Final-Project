@@ -18,6 +18,7 @@ LinkedIn / Threads copy. If the picture cannot be used, the card falls back to a
 `canvas_json.image_note` says why.
 """
 import logging
+import re
 import uuid
 
 from ..schemas import Candidate, Reference
@@ -31,6 +32,7 @@ from .storage import image_path
 log = logging.getLogger(__name__)
 MAX_VERSIONS = 10
 THREADS_MAX_CHARS = 500
+INSTAGRAM_MAX_CHARS = 2200  # same as routers/posts.py
 
 
 def build_canvas(design_choice: dict, image_url: str, texts: list[dict], picture: dict | None = None) -> dict:
@@ -65,14 +67,58 @@ def credit_of(reference: Reference, language: str = "zh") -> str:
     return f"{label}{reference.source or reference.url.split('/')[2]}"
 
 
-def with_source(text: str, reference: Reference | None, limit: int | None = None, language: str = "zh") -> str:
-    """Append the article link (once) so readers can check the source."""
-    if not reference or not text or reference.url in text:
-        return text
+# The citation block at the end of a post. Threads / LinkedIn / Instagram captions are plain text
+# (no anchor text), so the block is laid out on its own lines and the link is shown without the
+# scheme; the app's own preview renders it as a hyperlinked title (frontend CaptionText).
+SOURCE_DIVIDER = "—"
+SOURCE_HEAD = {"zh": "📰 引用來源｜", "en": "📰 Source | ", "both": "📰 引用來源 Source｜"}
+LINK_MARK = "🔗 "
+SOURCE_TITLE_MAX = 60
+
+
+def display_url(url: str) -> str:
+    """https://www.newsio.io/zh-TW/n/1 → newsio.io/zh-TW/n/1 (platforms still link it)."""
+    return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+
+
+def source_block(reference: Reference, language: str = "zh", link: bool = True, title: bool = True) -> str:
     name = reference.source or ("original" if language == "en" else "原文")
-    label = SOURCE_LABEL.get(language, SOURCE_LABEL["zh"])
-    out = f"{text.rstrip()}\n\n{label}{name} {reference.url}"
-    return out if limit is None or len(out) <= limit else text
+    lines = [SOURCE_DIVIDER, f"{SOURCE_HEAD.get(language, SOURCE_HEAD['zh'])}{name}"]
+    if title:
+        head = " ".join(reference.title.split())
+        lines.append(head if len(head) <= SOURCE_TITLE_MAX else head[: SOURCE_TITLE_MAX - 1] + "…")
+    if link:
+        lines.append(f"{LINK_MARK}{display_url(reference.url)}")
+    return "\n".join(lines)
+
+
+def with_source(text: str, reference: Reference | None, limit: int | None = None, language: str = "zh", link: bool = True) -> str:
+    """Append the citation block (once) so readers can check the source. When it does not fit
+    `limit`, the article title is dropped first; if it still does not fit, the text is kept as is."""
+    if not reference or not text:
+        return text
+    head_line = source_block(reference, language, link=False, title=False).splitlines()[-1]
+    if reference.url in text or display_url(reference.url) in text or head_line in text:
+        return text
+    body, tags = split_hashtags(text.rstrip())
+    for title in (True, False):
+        out = f"{body}\n\n{source_block(reference, language, link, title)}" + (f"\n\n{tags}" if tags else "")
+        if limit is None or len(out) <= limit:
+            return out
+    return text
+
+
+_TAG_LINE = re.compile(r"^\s*(#[^\s#]+\s*)+$")
+
+
+def split_hashtags(text: str) -> tuple[str, str]:
+    """Body and the trailing hashtag-only lines, so the citation goes above the hashtags."""
+    lines = text.split("\n")
+    cut = len(lines)
+    while cut > 1 and (_TAG_LINE.match(lines[cut - 1]) or (not lines[cut - 1].strip() and cut < len(lines))):
+        cut -= 1
+    body, tags = "\n".join(lines[:cut]).rstrip(), "\n".join(lines[cut:]).strip()
+    return (body, tags) if body else (text, "")
 
 
 def version_entry(changes: dict, mode: str | None) -> dict:
@@ -208,7 +254,8 @@ def run_generation(
             "status": Status.EDITING.value,
             "title": headline,
             "caption_threads": with_source(captions.threads, reference, THREADS_MAX_CHARS, language),
-            "caption_instagram": captions.instagram,
+            # Instagram captions cannot hold clickable links: credit the source in words only
+            "caption_instagram": with_source(captions.instagram, reference, INSTAGRAM_MAX_CHARS, language, link=False),
             "caption_linkedin": with_source(linkedin, reference, language=language),
             "canvas_json": build_canvas(design_choice, url, texts, picture),
             "generation_error": None,

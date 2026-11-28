@@ -595,6 +595,8 @@ input[type="range"] { width: 140px; accent-color: var(--ink); }
 }
 .edit-canvas .canvas-hint { margin-bottom: 8px; }
 .caption.tight { min-height: 0; white-space: pre-wrap; }
+.caption-source { display: block; margin: 12px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); }
+.caption-source a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .preview-pane { margin-top: 4px; }
 .preview-pane .caption { min-height: 88px; }
 .grow { flex: 1; }

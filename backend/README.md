@@ -131,7 +131,18 @@ generation_failed ─重試→┘                        scheduled ─取消→ 
 }
 ```
 
-**Newsio**（`services/newsio.py`，依 Newsio Partner API v1 規格 2026-11-26）：`GET /v1/search?q=…&lang=zh-TW&sortby=relevance&fields=`，先查近 `NEWSIO_DAYS` 天，沒有結果再查全部歷史。金鑰只在後端、只放 `Authorization` 標頭（不可放網址、不可放前端）。結果是 Newsio 自己寫的標題與摘要，`source` 一律是 `Newsio`、`url` 是 Newsio 文章頁、**沒有圖片**（規格不提供媒體圖片），所以只能「只用內容」配 AI 底圖；文案文末照舊附「資料來源：Newsio <url>」（合約要求的標示）。不取 `analysis`，避免把 Newsio 分析當事實呈現。錯誤一律轉成中文訊息；429 依 `Retry-After` 重試一次（≤5 秒），500／503 重試一次。**下架同步**：排程每小時（本機在 scheduler、Lambda 在 `refresh_tokens` 排程）呼叫 `/v1/changes?since=<26 小時前>`，引用到 `removed` 新聞的貼文，`canvas_json.reference` 改成 `null` 並加 `reference_note`（合約要求 24 小時內刪除副本）；已發布到社群平台的文案不會被改。
+**Newsio**（`services/newsio.py`，依 Newsio Partner API v1 規格 2026-11-26）：`GET /v1/search?q=…&lang=zh-TW&sortby=relevance&fields=`，先查近 `NEWSIO_DAYS` 天，沒有結果再查全部歷史。金鑰只在後端、只放 `Authorization` 標頭（不可放網址、不可放前端）。結果是 Newsio 自己寫的標題與摘要，`source` 一律是 `Newsio`、`url` 是 Newsio 文章頁、**沒有圖片**（規格不提供媒體圖片），所以只能「只用內容」配 AI 底圖；貼文最後附引用區塊（合約要求的標示，見下方「引用來源」）。不取 `analysis`，避免把 Newsio 分析當事實呈現。錯誤一律轉成中文訊息；429 依 `Retry-After` 重試一次（≤5 秒），500／503 重試一次。**下架同步**：排程每小時（本機在 scheduler、Lambda 在 `refresh_tokens` 排程）呼叫 `/v1/changes?since=<26 小時前>`，引用到 `removed` 新聞的貼文，`canvas_json.reference` 改成 `null` 並加 `reference_note`（合約要求 24 小時內刪除副本）；已發布到社群平台的文案不會被改。
+
+**引用來源**（`generation.py` 的 `source_block`）：有 `reference` 時，貼文最後（hashtag 之前）加上：
+
+```
+—
+📰 引用來源｜Newsio
+<新聞標題，最多 60 字>
+🔗 newsio.io/zh-TW/n/<id>
+```
+
+平台的內文只接受純文字，沒辦法把連結藏在文字後面，所以網址只拿掉 `https://`。Threads 放不下 500 字時先拿掉標題，還是放不下就不加。Instagram 的連結不能點，所以只放前三行。app 內的預覽（`components/CaptionText.jsx`）會把標題顯示成超連結，並隱藏網址那一行。
 
 **新聞圖片**：建立或重新生成時帶 `reference`（`/api/research` 的一筆結果）與 `image_mode`（`photo`／`blend`／`ai`）。文案會引用它並在 LinkedIn（與放得下時的 Threads）文末附原文連結；圖片下載後裁成 1080² JPEG 存為 `post_images.source = reference`。`canvas_json` 會多 `reference`、`image_mode`、`credit`（圖卡上的出處）、`image_note`（圖片不能用時改用 AI 底圖的原因）。重新生成不帶 `reference` 沿用原本的，帶 `null` 移除。模板優先於新聞圖片。
 

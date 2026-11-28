@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { AdjustChat } from '../components/AdjustChat.jsx'
+import { CaptionText } from '../components/CaptionText.jsx'
 import { DragCanvas } from '../components/DragCanvas.jsx'
 import { useStudio } from '../context.js'
 import { defaultScheduleInput, isRealPlatform, PLATFORM_NAME, REAL_PLATFORM_LIST } from '../lib/posts.js'
@@ -183,7 +184,7 @@ function ReferencePanel({ editing = false }) {
   return (
     <div className="reference-panel">
       <form className="row search-row" onSubmit={submit}>
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜尋相關新聞與圖片（空白則用主題）" aria-label="搜尋新聞" />
+        <input value={query} onChange={(event) => setQuery(event.target.value.slice(0, 200))} maxLength={200} placeholder="搜尋相關新聞與圖片（空白則用主題）" aria-label="搜尋新聞" />
         <button className="btn" type="submit" disabled={state.research.loading || locked}>{state.research.loading ? '搜尋中…' : '搜尋'}</button>
       </form>
       {results.length ? (
@@ -234,7 +235,7 @@ function Preview({ platforms = PLATFORMS }) {
           </button>
         ))}
       </div>
-      <div className="caption">{platformCaption(state, current) || '還沒有內文'}</div>
+      <div className="caption">{platformCaption(state, current) ? <CaptionText text={platformCaption(state, current)} /> : '還沒有內文'}</div>
       <p className="meta" style={{ marginTop: 8 }}>{PLATFORM_HINT[current]}</p>
     </div>
   )
@@ -545,7 +546,7 @@ function ReviewStage() {
               <button key={name} type="button" className={tab === name ? 'on' : ''} onClick={() => setTab(name)}>{name}</button>
             ))}
           </div>
-          <div className="caption">{platformCaption(state, tab)}</div>
+          <div className="caption"><CaptionText text={platformCaption(state, tab)} /></div>
           <p className="meta" style={{ marginTop: 10 }}>發布到：{item?.destinations?.join('、') || '—'}</p>
           <div className={scan.detected.length ? 'notice bad' : 'notice'} style={{ marginTop: 12 }}>{scan.risks}</div>
           {cardCredit(state) ? (

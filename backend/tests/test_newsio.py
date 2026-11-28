@@ -167,8 +167,9 @@ def test_post_from_newsio_reference_credits_newsio_and_uses_ai_background(client
     ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
     post = create_post(client, reference=ref, image_mode="photo")  # no picture → AI background
     assert post["canvas_json"]["image_mode"] == "ai"
-    assert f"資料來源：Newsio {ROW['url']}" in post["caption_linkedin"]
-    assert ROW["url"] in post["caption_threads"] and len(post["caption_threads"]) <= 500
+    block = f"—\n📰 引用來源｜Newsio\n{ROW['headline']}\n🔗 newsio.io/zh-TW/n/{NEWS_ID}"
+    assert block in post["caption_linkedin"] and "https://newsio.io" not in post["caption_linkedin"]
+    assert f"🔗 newsio.io/zh-TW/n/{NEWS_ID}" in post["caption_threads"] and len(post["caption_threads"]) <= 500
 
 
 def test_article_id():
@@ -228,3 +229,36 @@ def test_takedown_sync_also_clears_saved_versions(client, services):
 
 def test_takedown_sync_is_a_noop_without_newsio(services):
     assert sync_takedowns(services) == 0  # MockResearch in tests
+
+
+# ---------------------------------------------------------------- citation block layout
+def _ref(**kw):
+    from app.schemas import Reference
+
+    return Reference(title=kw.get("title", ROW["headline"]), url=ROW["url"], source="Newsio")
+
+
+def test_citation_block_goes_above_trailing_hashtags():
+    from app.services.generation import with_source
+
+    out = with_source("正文第一段。\n\n#AI #半導體", _ref())
+    assert out == f"正文第一段。\n\n—\n📰 引用來源｜Newsio\n{ROW['headline']}\n🔗 newsio.io/zh-TW/n/{NEWS_ID}\n\n#AI #半導體"
+    assert with_source(out, _ref()) == out  # never added twice
+
+
+def test_citation_block_shrinks_to_fit_threads_then_gives_up():
+    from app.services.generation import with_source
+
+    long_title = _ref(title="很長的標題" * 30)
+    out = with_source("x" * 300, long_title, 500)
+    assert "很長的標題" in out and out.count("…") == 1 and len(out) <= 500  # title clipped to 60
+    tight = with_source("x" * 400, long_title, 500)
+    assert "📰 引用來源｜Newsio" in tight and "很長的標題" not in tight and len(tight) <= 500
+    assert with_source("x" * 495, long_title, 500) == "x" * 495
+
+
+def test_citation_in_english_and_without_link():
+    from app.services.generation import with_source
+
+    assert "📰 Source | Newsio" in with_source("Body.", _ref(), language="en")
+    assert "🔗" not in with_source("Body.", _ref(), link=False)

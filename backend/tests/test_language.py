@@ -49,8 +49,9 @@ def test_english_post(client):
     assert post["status"] == "editing", post.get("generation_error")
     assert post["canvas_json"]["language"] == "en"
     assert post["caption_threads"].startswith("Quick take:")
-    assert "Source: Example News https://news.example.com/starship" in post["caption_linkedin"]
-    assert "資料來源" not in post["caption_linkedin"]
+    assert "📰 Source | Example News\nStarship caught by the tower\n🔗 news.example.com/starship" in post["caption_linkedin"]
+    assert "引用來源" not in post["caption_linkedin"]
+    assert post["caption_linkedin"].rstrip().endswith("#Startups")  # citation goes above the hashtags
     texts = {t["textType"]: t["text"] for t in post["canvas_json"]["texts"]}
     assert texts["headline"] == "Quick Take"
 

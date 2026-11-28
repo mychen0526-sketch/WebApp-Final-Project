@@ -64,6 +64,8 @@ CREDIT_LABEL = {"zh": "圖片來源：", "en": "Photo: ", "both": "圖片來源 
 
 def credit_of(reference: Reference, language: str = "zh") -> str:
     label = CREDIT_LABEL.get(language, CREDIT_LABEL["zh"])
+    if reference.image_page or reference.image_source:  # picture from another article than the text
+        return f"{label}{reference.image_source or (reference.image_page or '').split('/')[2]}"
     return f"{label}{reference.source or reference.url.split('/')[2]}"
 
 

@@ -288,6 +288,18 @@ class MockResearch:
         ]
 
 
+def build_picture_search(settings) -> Research | None:
+    """Search used only to find news pictures (Newsio provides none): the publisher-picture
+    backends, Tavily when TAVILY_API_KEY is set, else Bing News RSS. PICTURE_SEARCH=off disables."""
+    if settings.picture_search == "off" or settings.search_mode == "off":
+        return None
+    if settings.search_mode == "mock":
+        return MockResearch()
+    if settings.picture_search in ("tavily", "auto") and settings.tavily_api_key:
+        return TavilyResearch(settings.tavily_api_key, SafeFetcher(timeout=6))
+    return RssResearch(SafeFetcher(timeout=6), settings.search_market)
+
+
 def build_research(settings) -> Research | None:
     mode = settings.search_mode
     fetcher = SafeFetcher(timeout=6)

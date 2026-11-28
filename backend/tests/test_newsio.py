@@ -262,3 +262,45 @@ def test_citation_in_english_and_without_link():
 
     assert "📰 Source | Newsio" in with_source("Body.", _ref(), language="en")
     assert "🔗" not in with_source("Body.", _ref(), link=False)
+
+
+# ---------------------------------------------------------------- 找新聞圖片 for Newsio articles
+def test_picture_search_returns_only_results_with_pictures(client, services):
+    body = client.post("/api/research/pictures", json={"query": ROW["headline"]}).json()
+    assert body["backend"] == "mock" and len(body["results"]) == 3
+    first = body["results"][0]
+    assert first["image_url"].startswith("https://") and first["image_source"] == "示範新聞網"
+    assert first["image_page"] == "https://example.com/news/1"
+    assert client.post("/api/research/pictures", json={"query": "  "}).status_code == 422
+    assert client.post("/api/research/pictures", json={"query": "x" * 201}).status_code == 422
+
+
+def test_picture_search_can_be_off(client, services):
+    services.pictures = None
+    assert client.post("/api/research/pictures", json={"query": "AI"}).status_code == 503
+
+
+def test_newsio_text_with_a_publisher_picture_credits_both(client, services):
+    from .conftest import jpeg_bytes
+
+    photo = "https://cdn.example.com/chip.jpg"
+    services.fetcher.add(photo, jpeg_bytes())
+    ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
+    ref.update(image_url=photo, image_source="示範科技報", image_page="https://example.com/news/2")
+    post = create_post(client, reference=ref, image_mode="photo")
+    canvas = post["canvas_json"]
+    assert canvas["image_mode"] == "photo" and canvas["credit"] == "圖片來源：示範科技報"
+    assert [i["source"] for i in post["images"]] == ["reference"]
+    assert "📰 引用來源｜Newsio" in post["caption_linkedin"]  # the text is still cited to Newsio
+    assert "示範科技報" not in post["caption_linkedin"]
+
+    blend = create_post(client, reference=ref, image_mode="blend")
+    assert blend["canvas_json"]["credit"].startswith("圖片來源：示範科技報")
+
+
+def test_picture_page_must_be_http(client):
+    from .conftest import CANDIDATE
+
+    ref = {"title": "t", "url": ROW["url"], "source": "Newsio", "image_url": "https://cdn.example.com/a.jpg", "image_page": "file:///etc/passwd"}
+    resp = client.post("/api/posts", json={"goal": "x", "selected": CANDIDATE, "reference": ref})
+    assert resp.status_code == 422

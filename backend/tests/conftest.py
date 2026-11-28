@@ -66,6 +66,7 @@ def services() -> Services:
         ai=MockAI(),
         publishers={p: MockPublisher(p) for p in ("threads", "instagram", "linkedin")},
         research=MockResearch(),
+        pictures=MockResearch(),
         fetcher=FakeFetcher(),
     )
 

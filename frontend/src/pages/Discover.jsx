@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PicturePicker } from '../components/PicturePicker.jsx'
 import { Modal } from '../components/ui.jsx'
 import { useStudio } from '../context.js'
 
@@ -6,11 +7,12 @@ const BACKEND_LABEL = { newsio: 'Newsio', tavily: 'Tavily 新聞搜尋', rss: 'B
 const QUERY_MAX = 200 // same limit as the backend (ResearchIn.query) and Newsio's q
 
 // Newsio results are Newsio's own text: the credit "資料來源：Newsio" must stay next to it.
-const isNewsio = (item) => item.source === 'Newsio' && /^https:\/\/newsio\.io\//.test(item.url || '')
+const isNewsio = (item) => item.source === 'Newsio' && (item.url || '').startsWith('https://newsio.io/')
 const sourceLine = (item) => [isNewsio(item) ? '資料來源：Newsio' : item.source, item.published].filter(Boolean).join(' · ')
 
 // One search result: the publisher's lead picture, headline, source and date.
 export function NewsCard({ item, onOpen, onUse, compact = false, selected = false }) {
+  const [picking, setPicking] = useState(false)
   return (
     <article className={`news-card${compact ? ' is-compact' : ''}${selected ? ' on' : ''}`}>
       <button type="button" className="news-thumb" onClick={() => onOpen?.(item)} aria-label={`查看 ${item.title}`}>
@@ -26,9 +28,11 @@ export function NewsCard({ item, onOpen, onUse, compact = false, selected = fals
               {compact ? null : <button className="btn" type="button" onClick={() => onUse(item, 'blend')}>AI 融合</button>}
             </>
           ) : null}
-          <button className={item.image_url ? 'btn' : 'btn primary'} type="button" onClick={() => onUse(item, 'ai')}>只用內容</button>
+          {item.image_url ? null : <button className="btn primary" type="button" onClick={() => setPicking(true)}>找新聞圖片</button>}
+          <button className="btn" type="button" onClick={() => onUse(item, 'ai')}>只用內容</button>
         </div>
       </div>
+      {picking ? <PicturePicker item={item} onClose={() => setPicking(false)} onPick={(picked, mode) => { setPicking(false); onUse(picked, mode) }} /> : null}
     </article>
   )
 }
@@ -60,7 +64,7 @@ export function DiscoverPage() {
         <p className="meta" style={{ marginTop: 8 }}>
           {research.backend ? `來源：${BACKEND_LABEL[research.backend] || research.backend} · ` : ''}
           {research.backend === 'newsio'
-            ? 'Newsio 提供自己撰寫的標題與摘要，不含媒體圖片；文案會附「資料來源：Newsio」與連結，底圖由 AI 產生。'
+            ? 'Newsio 提供自己撰寫的標題與摘要，不含圖片；可按「找新聞圖片」從相關報導挑一張（圖卡標註圖片來源），或只用內容配 AI 底圖。文案會附 Newsio 引用來源。'
             : '圖片取自原始媒體的分享圖（og:image），圖卡上會標註出處。'}
           {` · ${research.query.length}/${QUERY_MAX} 字`}
         </p>

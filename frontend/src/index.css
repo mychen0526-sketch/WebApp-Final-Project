@@ -679,6 +679,9 @@ input[type="range"] { width: 140px; accent-color: var(--ink); }
 .search-row { flex-wrap: nowrap; }
 .search-row input { flex: 1; min-width: 0; }
 .field-label { display: block; color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+.picture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; max-height: 60vh; overflow: auto; }
+.picture-option { margin: 0; display: grid; gap: 6px; }
+.picture-option img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
 .news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
 .news-grid.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
 .news-card {

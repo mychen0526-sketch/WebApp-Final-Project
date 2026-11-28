@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     newsio_lang: str = "zh-TW"  # zh-TW or en: language of headline / summary
     newsio_days: int = 90  # search the last N days first (0 = all history); falls back to all if empty
     tavily_api_key: str = ""
+    # 「找新聞圖片」for articles without one (all Newsio results): "auto" Tavily when its key is
+    # set, else Bing News RSS; "rss" / "tavily" force one; "off" hides the feature.
+    picture_search: str = "auto"
     # Bing News markets, comma separated; all are searched and the results interleaved
     search_market: str = "zh-TW,en-US"
 

@@ -4,6 +4,7 @@ The service role bypasses RLS, so every post query filters by user_id here.
 Conditional updates (`.in_("status", expected)`) run as a single UPDATE ... WHERE,
 which Postgres applies atomically per row.
 """
+import json
 from collections.abc import Iterable
 
 from supabase import Client
@@ -76,6 +77,20 @@ class SupabaseRepo:
             .execute()
             .data
         )
+
+    def list_posts_citing(self, news_id, urls):
+        """Posts whose canvas (or a saved version's canvas) cites this Newsio article.
+        news_id / urls are built from Newsio's /changes, never from user input."""
+        cols = "id,user_id,status,canvas_json,versions"
+        found = {
+            row["id"]: row
+            for row in self.db.table("posts").select(cols).like("canvas_json->reference->>url", f"%/n/{news_id}%").execute().data
+        }
+        for url in urls:  # versions is a jsonb array: match by containment, one known URL form at a time
+            probe = json.dumps([{"canvas_json": {"reference": {"url": url}}}])
+            for row in self.db.table("posts").select(cols).filter("versions", "cs", probe).execute().data:
+                found.setdefault(row["id"], row)
+        return list(found.values())
 
     # ---------- images ----------
     def add_image(self, post_id, source, storage_path, public_url):

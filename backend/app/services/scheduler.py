@@ -6,7 +6,9 @@
 3. publish scheduled posts that are due (publish_post re-checks sensitive words, so a word added
    after scheduling still stops the post);
 4. about once an hour, refresh Threads / Instagram tokens that expire soon. Tokens the platform
-   refuses to refresh (revoked) are flagged so the UI asks the user to reconnect.
+   refuses to refresh (revoked) are flagged so the UI asks the user to reconnect. In the same
+   hourly sweep, posts that cite a Newsio article Newsio has removed lose that stored copy
+   (the partner agreement asks for removal within 24 h, services/newsio.py).
 """
 import asyncio
 import logging
@@ -14,6 +16,7 @@ import time
 from datetime import timedelta
 
 from ..timeutil import parse_ts, utcnow
+from .newsio import sync_takedowns
 from .platforms.base import OAuthError
 from .publishing import publish_post, recover_stale_publishing
 
@@ -72,6 +75,10 @@ def run_due_once(services, force_token_refresh: bool = False) -> int:
             refresh_expiring_tokens(services)
         except Exception:  # noqa: BLE001
             log.exception("token refresh sweep failed")
+        try:
+            sync_takedowns(services)
+        except Exception:  # noqa: BLE001 - try again next hour; the 26 h window overlaps
+            log.exception("Newsio takedown sync failed")
     return len(claimed)
 
 

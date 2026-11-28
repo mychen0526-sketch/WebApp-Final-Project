@@ -1,0 +1,214 @@
+"""Newsio Partner API backend: request shape, mapping, errors, takedown sync (no network)."""
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+
+from app.config import Settings
+from app.services.newsio import (
+    TAKEDOWN_NOTE,
+    NewsioClient,
+    NewsioResearch,
+    article_id,
+    sync_takedowns,
+)
+from app.services.research import ResearchError, build_research
+
+from .conftest import USER, create_post
+
+KEY = "nk_test_" + "a" * 48
+NEWS_ID = "dadb953c-302d-437d-af07-adb24652d866"
+ROW = {
+    "id": NEWS_ID,
+    "url": f"https://newsio.io/zh-TW/n/{NEWS_ID}",
+    "lang": "zh-TW",
+    "kind": "official",
+    "headline": "台灣團隊推出可本地運行的高能效 AI 晶片",
+    "summary": ["國立臺灣大學團隊打造兩代 Transformer 晶片。", "第一代晶片能量效率達每瓦 99.2 兆次運算。"],
+    "published_at": "2026-11-25T03:00:00+00:00",
+    "sectors": ["semiconductor", "genai"],
+    "event": {"type": "science.research", "status": "happened"},
+    "entities": [],
+    "timeline_ids": [],
+    "attribution": "Newsio",
+}
+
+
+def make_client(handler, sleeps=None):
+    return NewsioClient(KEY, transport=httpx.MockTransport(handler), sleep=(sleeps.append if sleeps is not None else lambda s: None))
+
+
+def ok(data, cursor=None):
+    return httpx.Response(200, json={"data": data, "meta": {"count": len(data), "next_cursor": cursor}})
+
+
+def test_search_sends_key_in_header_only_and_documented_params():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return ok([ROW])
+
+    refs = NewsioResearch(make_client(handler)).search("  台積電 ", 8)
+    req = seen[0]
+    assert req.url.path == "/v1/search" and req.headers["Authorization"] == f"Bearer {KEY}"
+    assert KEY not in str(req.url)  # §3: never in the URL
+    params = dict(req.url.params)
+    assert set(params) == {"q", "lang", "sortby", "max", "fields", "from"}  # §6: unknown params are a 400
+    assert params["q"] == "台積電" and params["lang"] == "zh-TW" and params["fields"] == ""
+    assert params["from"].endswith("Z")
+    assert len(refs) == 1
+    ref = refs[0]
+    assert ref.title == ROW["headline"] and ref.url == ROW["url"] and ref.source == "Newsio"
+    assert ref.published == "2026-11-25" and ref.image_url is None
+    assert "兩代 Transformer" in ref.summary and "99.2" in ref.summary
+
+
+def test_search_caps_max_to_plan_and_falls_back_to_all_history_when_recent_is_empty():
+    seen = []
+
+    def handler(request):
+        seen.append(dict(request.url.params))
+        return ok([]) if "from" in request.url.params else ok([ROW])
+
+    refs = NewsioResearch(make_client(handler), plan_max=10).search("old topic", 12)
+    assert [("from" in p) for p in seen] == [True, False] and seen[0]["max"] == "10"
+    assert len(refs) == 1
+
+
+def test_rows_without_headline_or_https_url_are_skipped():
+    bad = [{**ROW, "headline": ""}, {**ROW, "url": "javascript:alert(1)"}, ROW, ROW]
+    refs = NewsioResearch(make_client(lambda r: ok(bad))).search("AI", 8)
+    assert [r.url for r in refs] == [ROW["url"]]
+
+
+def test_429_short_retry_after_is_retried_once():
+    calls, sleeps = [], []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "2"}, json={"error": {"code": "rate_limited"}})
+        return ok([ROW])
+
+    assert len(NewsioResearch(make_client(handler, sleeps)).search("AI", 3)) == 1
+    assert sleeps == [2]
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "words"),
+    [
+        (429, {"error": {"code": "rate_limited"}}, "秒後再試"),
+        (401, {"error": {"code": "invalid_key"}}, "金鑰"),
+        (403, {"error": {"code": "scope_missing"}}, "金鑰"),
+        (400, {"error": {"code": "query_too_long"}}, "200 字"),
+        (400, {"error": {"code": "invalid_parameter", "message": "Unknown parameter"}}, "換個寫法"),
+        (500, {"error": {"code": "internal_error"}}, "稍後再試"),
+        (503, {"error": {"code": "unavailable"}}, "換個關鍵字"),
+    ],
+)
+def test_errors_become_chinese_messages(status, body, words):
+    headers = {"Retry-After": "60"} if status == 429 else {}
+    with pytest.raises(ResearchError) as info:
+        NewsioResearch(make_client(lambda r: httpx.Response(status, headers=headers, json=body))).search("AI", 3)
+    assert words in str(info.value) and KEY not in str(info.value)
+
+
+def test_firewall_html_403_is_a_config_error():
+    with pytest.raises(ResearchError, match="金鑰"):
+        NewsioResearch(make_client(lambda r: httpx.Response(403, text="<html>Forbidden</html>"))).search("AI", 3)
+
+
+def test_network_error_is_retried_then_reported():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        raise httpx.ConnectError("down", request=request)
+
+    with pytest.raises(ResearchError, match="稍後再試"):
+        NewsioResearch(make_client(handler)).search("AI", 3)
+    assert len(calls) == 2
+
+
+def test_auto_prefers_newsio_when_key_is_set():
+    settings = Settings(_env_file=None, newsio_api_key=KEY, tavily_api_key="t", mock_ai=False)
+    assert settings.search_mode == "newsio"
+    research = build_research(settings)
+    assert research.name == "newsio" and research.plan_max == 10  # nk_test_ = Sandbox
+    assert Settings(_env_file=None, tavily_api_key="t", mock_ai=False).search_mode == "tavily"
+    assert build_research(Settings(_env_file=None, search_backend="newsio", newsio_api_key="")) is None
+
+
+def test_research_endpoint_with_newsio(client, services):
+    services.research = NewsioResearch(make_client(lambda r: ok([ROW])))
+    body = client.post("/api/research", json={"query": "AI 晶片"}).json()
+    assert body["backend"] == "newsio" and body["with_images"] == 0
+    assert body["results"][0]["source"] == "Newsio"
+
+
+def test_post_from_newsio_reference_credits_newsio_and_uses_ai_background(client):
+    ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
+    post = create_post(client, reference=ref, image_mode="photo")  # no picture → AI background
+    assert post["canvas_json"]["image_mode"] == "ai"
+    assert f"資料來源：Newsio {ROW['url']}" in post["caption_linkedin"]
+    assert ROW["url"] in post["caption_threads"] and len(post["caption_threads"]) <= 500
+
+
+def test_article_id():
+    assert article_id(ROW["url"]) == NEWS_ID
+    assert article_id(f"https://newsio.io/n/{NEWS_ID.upper()}") == NEWS_ID
+    assert article_id("https://example.com/news/1") is None and article_id(None) is None
+
+
+def test_takedown_sync_removes_stored_copy_only_for_removed_articles(client, services):
+    ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
+    other_id = "11111111-2222-3333-4444-555555555555"
+    cited = create_post(client, reference=ref)
+    kept = create_post(client, reference={**ref, "url": f"https://newsio.io/zh-TW/n/{other_id}"})
+    plain = create_post(client)
+
+    pages = {
+        None: {"data": [{"id": NEWS_ID, "change": "removed", "at": "2026-11-27T01:00:00Z"}], "meta": {"next_cursor": "c2"}},
+        "c2": {"data": [{"id": other_id, "change": "updated", "at": "2026-11-27T02:00:00Z"}], "meta": {"next_cursor": None}},
+    }
+    seen = []
+
+    def handler(request):
+        assert request.url.path == "/v1/changes"
+        seen.append(dict(request.url.params))
+        return httpx.Response(200, json=pages[request.url.params.get("cursor")])
+
+    services.research = NewsioResearch(make_client(handler))
+    now = datetime(2026, 11, 28, 0, 0, tzinfo=timezone.utc)
+    assert sync_takedowns(services, now) == 1
+    assert seen[0]["since"] == "2026-11-26T22:00:00Z" and seen[1]["cursor"] == "c2"
+
+    full = client.get(f"/api/posts/{cited['id']}").json()
+    after = full["canvas_json"]
+    assert after["reference"] is None and after["reference_note"] == TAKEDOWN_NOTE
+    assert all((v.get("canvas_json") or {}).get("reference") is None for v in full["versions"])
+    assert client.get(f"/api/posts/{kept['id']}").json()["canvas_json"]["reference"]["url"].endswith(other_id)
+    assert client.get(f"/api/posts/{plain['id']}").json()["canvas_json"].get("reference_note") is None
+    assert sync_takedowns(services, now) == 0  # idempotent: the overlapping rerun changes nothing
+    assert services.repo.get_post(USER, cited["id"])["canvas_json"]["reference"] is None
+
+
+def test_takedown_sync_also_clears_saved_versions(client, services):
+    ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
+    post = create_post(client, reference=ref)
+    client.post(f"/api/posts/{post['id']}/generate", json={"reference": None})  # current canvas drops it
+    before = client.get(f"/api/posts/{post['id']}").json()
+    assert before["canvas_json"]["reference"] is None
+    assert any((v.get("canvas_json") or {}).get("reference") for v in before["versions"])
+
+    removed = {"data": [{"id": NEWS_ID, "change": "removed", "at": "2026-11-27T01:00:00Z"}], "meta": {"next_cursor": None}}
+    services.research = NewsioResearch(make_client(lambda r: httpx.Response(200, json=removed)))
+    assert sync_takedowns(services) == 1
+    after = client.get(f"/api/posts/{post['id']}").json()
+    assert all((v.get("canvas_json") or {}).get("reference") is None for v in after["versions"])
+    assert after["canvas_json"].get("reference_note") is None  # the current canvas did not cite it
+
+
+def test_takedown_sync_is_a_noop_without_newsio(services):
+    assert sync_takedowns(services) == 0  # MockResearch in tests

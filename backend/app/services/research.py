@@ -1,12 +1,14 @@
 """趨勢情報: search news / trend reports together with their real lead pictures.
 
 Backends (SEARCH_BACKEND):
+- newsio — Newsio Partner API (needs NEWSIO_API_KEY), see services/newsio.py. Newsio's own
+           headlines and summaries, credited "Newsio"; no pictures, no article-page reads.
 - tavily — Tavily Search API, `topic: news` (needs TAVILY_API_KEY). Recommended for production.
 - rss    — Bing News RSS, free and keyless. Fine for a demo; its terms only allow showing the
            results, so use Tavily for anything public.
 - mock   — fixed demo results, no network (tests, MOCK_AI).
 
-Whatever the backend, each article's own page is read for its `og:image` (the picture the
+For tavily / rss, each article's own page is read for its `og:image` (the picture the
 publisher chose for sharing) and site name, so the picture and the credit come from the
 original publisher. The search engine's thumbnail is only a fallback.
 
@@ -293,6 +295,15 @@ def build_research(settings) -> Research | None:
         return None
     if mode == "mock":
         return MockResearch()
+    if mode == "newsio":
+        if not settings.newsio_api_key:
+            log.warning("SEARCH_BACKEND=newsio but NEWSIO_API_KEY is empty: news search is off")
+            return None
+        from .newsio import NewsioClient, NewsioResearch
+
+        client = NewsioClient(settings.newsio_api_key, settings.newsio_base_url)
+        plan_max = 10 if settings.newsio_api_key.startswith("nk_test_") else 100
+        return NewsioResearch(client, settings.newsio_lang, settings.newsio_days, plan_max)
     if mode == "tavily" and settings.tavily_api_key:
         return TavilyResearch(settings.tavily_api_key, fetcher)
     return RssResearch(fetcher, settings.search_market)

@@ -30,9 +30,15 @@ class Settings(BaseSettings):
     fal_blend_model: str = "fal-ai/flux/dev/image-to-image"
     fal_blend_strength: float = 0.82  # 0 = keep the photo, 1 = ignore it
 
-    # News / trend search with lead pictures. "auto": Tavily when TAVILY_API_KEY is set, else the
-    # free Bing News RSS feed; "mock": demo results (no network); "off": search disabled.
+    # News / trend search. "auto": Newsio when NEWSIO_API_KEY is set, else Tavily when
+    # TAVILY_API_KEY is set, else the free Bing News RSS feed; "newsio" / "tavily" / "rss" force
+    # one; "mock": demo results (no network); "off": search disabled.
     search_backend: str = "auto"
+    # Newsio Partner API (server-side only, never sent to the browser). Results have no pictures.
+    newsio_api_key: str = ""
+    newsio_base_url: str = "https://api.newsio.io/v1"
+    newsio_lang: str = "zh-TW"  # zh-TW or en: language of headline / summary
+    newsio_days: int = 90  # search the last N days first (0 = all history); falls back to all if empty
     tavily_api_key: str = ""
     # Bing News markets, comma separated; all are searched and the results interleaved
     search_market: str = "zh-TW,en-US"
@@ -115,6 +121,8 @@ class Settings(BaseSettings):
             return self.search_backend
         if self.mock_ai:
             return "mock"
+        if self.newsio_api_key:
+            return "newsio"
         return "tavily" if self.tavily_api_key else "rss"
 
     @property

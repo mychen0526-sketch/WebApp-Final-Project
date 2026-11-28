@@ -9,7 +9,9 @@
 const LINK_MARK = '🔗 '
 const SOURCE_MARK = '📰 '
 
-export function CaptionText({ text }) {
+// showUrl: the review page shows the raw link too, so every word that will be posted (and scanned
+// for sensitive words, QA BUG-11) is visible there.
+export function CaptionText({ text, showUrl = false }) {
   const lines = (text || '').split('\n')
   const start = lines.findIndex((line, i) => line.startsWith(SOURCE_MARK) && lines[i - 1] === '—')
   if (start < 0) return text
@@ -21,19 +23,16 @@ export function CaptionText({ text }) {
   const [head, title] = block
   const before = lines.slice(0, start - 1).join('\n').trimEnd()
   const after = end < 0 ? '' : lines.slice(end).join('\n')
+  const hasTitle = Boolean(title && !title.startsWith(LINK_MARK))
+  const label = hasTitle ? title : '查看新聞'
   return (
     <>
       {before}
       <span className="caption-source">
         {head}
-        {title && !title.startsWith(LINK_MARK) ? (
-          <>
-            {'\n'}
-            {safe ? <a href={safe} target="_blank" rel="noreferrer">{title}</a> : title}
-          </>
-        ) : safe ? (
-          <>{'\n'}<a href={safe} target="_blank" rel="noreferrer">查看新聞</a></>
-        ) : null}
+        {hasTitle || safe ? '\n' : null}
+        {safe ? <a href={safe} target="_blank" rel="noreferrer">{label}</a> : hasTitle ? title : null}
+        {showUrl && linkLine ? <>{'\n'}<small className="caption-url">{linkLine}</small></> : null}
       </span>
       {after}
     </>

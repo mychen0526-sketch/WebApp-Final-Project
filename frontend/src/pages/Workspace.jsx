@@ -546,7 +546,7 @@ function ReviewStage() {
               <button key={name} type="button" className={tab === name ? 'on' : ''} onClick={() => setTab(name)}>{name}</button>
             ))}
           </div>
-          <div className="caption"><CaptionText text={platformCaption(state, tab)} /></div>
+          <div className="caption"><CaptionText text={platformCaption(state, tab)} showUrl /></div>
           <p className="meta" style={{ marginTop: 10 }}>發布到：{item?.destinations?.join('、') || '—'}</p>
           <div className={scan.detected.length ? 'notice bad' : 'notice'} style={{ marginTop: 12 }}>{scan.risks}</div>
           {cardCredit(state) ? (

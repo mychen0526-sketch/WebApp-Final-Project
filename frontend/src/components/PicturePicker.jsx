@@ -4,11 +4,12 @@ import { Modal } from './ui.jsx'
 
 const QUERY_MAX = 200
 
-// Newsio articles carry no pictures. This searches Pexels stock photos by keyword
-// (POST /api/research/pictures) and lets the user pick one. Only the picture is used: the text
-// and the citation stay with the article; the card credits "<photographer> · Pexels".
-export function withPicture(item, picture) {
-  return { ...item, image_url: picture.image_url, image_source: picture.image_source || 'Pexels', image_page: picture.image_page || null }
+// Newsio articles carry no pictures. This searches free stock photos by keyword (Pixabay by
+// default, POST /api/research/pictures) and lets the user pick one. Only the picture is used: the
+// text and the citation stay with the article; the card credits "<photographer> · <source>".
+// The server says which source answered (`credit`); its link must be shown with the results.
+export function withPicture(item, picture, sourceName = '圖庫') {
+  return { ...item, image_url: picture.image_url, image_source: picture.image_source || sourceName, image_page: picture.image_page || null }
 }
 
 function messageOf(error) {
@@ -18,15 +19,15 @@ function messageOf(error) {
 
 export function PicturePicker({ item, keyword, onPick, onClose }) {
   const [query, setQuery] = useState((keyword || item.title || '').slice(0, QUERY_MAX))
-  const [state, setState] = useState({ loading: false, results: [], error: null, searched: '' })
+  const [state, setState] = useState({ loading: false, results: [], error: null, searched: '', credit: null })
 
   const run = useCallback((text, signal) => {
     const clean = text.trim()
     if (!clean) return
     setState((current) => ({ ...current, loading: true, error: null }))
     api.pictures(clean, signal)
-      .then(({ results }) => setState({ loading: false, results, searched: clean, error: results.length ? null : '找不到這個關鍵字的圖片，換個詞試試（英文關鍵字通常結果較多）。' }))
-      .catch((error) => { if (error.name !== 'AbortError') setState({ loading: false, results: [], searched: clean, error: messageOf(error) }) })
+      .then(({ results, credit }) => setState({ loading: false, results, credit: credit || null, searched: clean, error: results.length ? null : '找不到這個關鍵字的圖片，換個詞試試（英文關鍵字通常結果較多）。' }))
+      .catch((error) => { if (error.name !== 'AbortError') setState((current) => ({ ...current, loading: false, results: [], searched: clean, error: messageOf(error) })) })
   }, [])
 
   useEffect(() => {
@@ -38,7 +39,7 @@ export function PicturePicker({ item, keyword, onPick, onClose }) {
   }, [])
 
   return (
-    <Modal title="找圖片" desc="用關鍵字搜尋免費圖庫的照片，圖卡會標註攝影師與 Pexels。" onClose={onClose}>
+    <Modal title="找圖片" desc="用關鍵字搜尋免費圖庫的照片，圖卡會標註攝影師與圖庫名稱。" onClose={onClose}>
       <form className="row search-row" onSubmit={(event) => { event.preventDefault(); run(query) }}>
         <input
           value={query}
@@ -59,20 +60,22 @@ export function PicturePicker({ item, keyword, onPick, onClose }) {
                 {picture.image_page
                   ? <a href={picture.image_page} target="_blank" rel="noreferrer">{picture.photographer || '攝影師'}</a>
                   : (picture.photographer || '攝影師')}
-                {' · Pexels'}
+                {state.credit ? ` · ${state.credit.name}` : ''}
               </figcaption>
               <div className="row">
-                <button className="btn primary" type="button" onClick={() => onPick(withPicture(item, picture), 'photo')}>用這張</button>
-                <button className="btn" type="button" onClick={() => onPick(withPicture(item, picture), 'blend')}>AI 融合</button>
+                <button className="btn primary" type="button" onClick={() => onPick(withPicture(item, picture, state.credit?.name), 'photo')}>用這張</button>
+                <button className="btn" type="button" onClick={() => onPick(withPicture(item, picture, state.credit?.name), 'blend')}>AI 融合</button>
               </div>
             </figure>
           ))}
         </div>
       ) : null}
-      <p className="meta" style={{ marginTop: 12 }}>
-        <a href="https://www.pexels.com" target="_blank" rel="noreferrer">Photos provided by Pexels</a>
-        {state.searched ? ` · 「${state.searched}」` : ''}
-      </p>
+      {state.credit ? (
+        <p className="meta" style={{ marginTop: 12 }}>
+          圖片來源：<a href={state.credit.url} target="_blank" rel="noreferrer">{state.credit.name}</a>
+          {state.searched ? ` · 「${state.searched}」` : ''}
+        </p>
+      ) : null}
     </Modal>
   )
 }

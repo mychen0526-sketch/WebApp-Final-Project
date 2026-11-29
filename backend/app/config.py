@@ -40,9 +40,12 @@ class Settings(BaseSettings):
     newsio_lang: str = "zh-TW"  # zh-TW or en: language of headline / summary
     newsio_days: int = 90  # search the last N days first (0 = all history); falls back to all if empty
     tavily_api_key: str = ""
-    # 「找圖片」: keyword stock photos for posts (Newsio articles have no pictures). "auto" = Pexels
-    # when PEXELS_API_KEY is set (else off); "off" hides it. Key is server-side only.
+    # 「找圖片」: keyword stock photos for posts (Newsio articles have no pictures). "auto" = Pixabay
+    # when PIXABAY_API_KEY is set, else Pexels when PEXELS_API_KEY is set, else off; "pixabay" /
+    # "pexels" force one; "off" hides it. Keys are server-side only.
     picture_search: str = "auto"
+    pixabay_api_key: str = ""
+    pixabay_lang: str = "zh"  # Pixabay search language (zh, en, ...)
     pexels_api_key: str = ""
     pexels_locale: str = "zh-TW"
     # Bing News markets, comma separated; all are searched and the results interleaved

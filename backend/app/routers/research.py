@@ -37,13 +37,13 @@ def research(body: ResearchIn, _: str = Depends(get_current_user), services: Ser
 
 @router.post("/research/pictures")
 def pictures(body: PicturesIn, _: str = Depends(get_current_user), services: Services = Depends(get_services)):
-    """Keyword stock photos (Pexels) for a post. The user picks one; it travels as
-    `reference.image_url` with `image_source` ("<photographer> · Pexels") / `image_page` (the Pexels
-    photo page) as the card credit. Only the picture is used: text and citation stay with the article."""
+    """Keyword stock photos (Pixabay, or Pexels) for a post. The user picks one; it travels as
+    `reference.image_url` with `image_source` ("<photographer> · Pixabay") / `image_page` (the
+    photo page) as the card credit. `credit` is the source link the picker must show. Only the picture is used: text and citation stay with the article."""
     if services.pictures is None:
-        raise ServiceUnavailable("伺服器沒有設定圖片搜尋（PEXELS_API_KEY）")
+        raise ServiceUnavailable("伺服器沒有設定圖片搜尋（PIXABAY_API_KEY）")
     try:
         results = services.pictures.search(body.query, body.limit)
     except ResearchError as exc:
         raise SearchFailed(str(exc)) from exc
-    return {"backend": services.pictures.name, "results": results}
+    return {"backend": services.pictures.name, "credit": getattr(services.pictures, "credit", None), "results": results}

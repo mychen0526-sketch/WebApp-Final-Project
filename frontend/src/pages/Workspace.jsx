@@ -157,7 +157,7 @@ function ReferencePanel({ editing = false }) {
             </div>
             {ref.image_source || ref.image_page ? (
               <div className="meta">
-                圖片：{ref.image_source || 'Pexels'}
+                圖片：{ref.image_source || '圖庫'}
                 {ref.image_page ? <> · <a href={ref.image_page} target="_blank" rel="noreferrer">照片頁</a></> : null}
                 {' · '}<button className="link" type="button" disabled={locked} onClick={() => setPicking(true)}>換一張</button>
               </div>

@@ -1,6 +1,7 @@
 """「找圖片」: keyword photo search on Pexels (https://www.pexels.com/api/documentation/).
 
-Newsio articles carry no pictures, so the user can pick a stock photo for the keyword instead.
+Optional since 2026-11-29 (PICTURE_SEARCH=pexels, or auto without a Pixabay key): the Pexels key was
+suspended and Pixabay (services/pixabay.py) is now the default.
 Pexels photos are free to use (commercial use included); the API guidelines ask us to show a
 prominent link to Pexels and to credit the photographer ("Photo by X on Pexels" with a link to
 the photo page). The card credit therefore reads "<photographer> · Pexels" and the picker links
@@ -25,6 +26,7 @@ _MSG_DOWN = "圖片搜尋服務暫時無法使用，請稍後再試"
 
 class PexelsPictures:
     name = "pexels"
+    credit = {"name": "Pexels", "url": "https://www.pexels.com/"}
 
     def __init__(self, api_key: str, locale: str = "zh-TW", timeout: float = 10, transport=None) -> None:
         self._headers = {"Authorization": api_key}
@@ -77,32 +79,3 @@ class PexelsPictures:
                 }
             )
         return out[:limit]
-
-
-class MockPictures:
-    name = "mock"
-
-    def search(self, query: str, limit: int = 12) -> list[dict]:
-        return [
-            {
-                "image_url": f"https://images.pexels.com/photos/{i}/demo.jpeg",
-                "thumb_url": f"https://images.pexels.com/photos/{i}/demo-small.jpeg",
-                "image_source": f"示範攝影師{i} · Pexels",
-                "image_page": f"https://www.pexels.com/photo/demo-{i}/",
-                "photographer": f"示範攝影師{i}",
-                "photographer_url": None,
-                "alt": query[:50],
-            }
-            for i in range(1, min(limit, 3) + 1)
-        ]
-
-
-def build_pictures(settings):
-    """PICTURE_SEARCH: auto = Pexels when PEXELS_API_KEY is set (off otherwise); off hides it."""
-    if settings.picture_search == "off" or settings.search_mode == "off":
-        return None
-    if settings.search_mode == "mock" and not settings.pexels_api_key:
-        return MockPictures()
-    if settings.pexels_api_key:
-        return PexelsPictures(settings.pexels_api_key, settings.pexels_locale)
-    return None

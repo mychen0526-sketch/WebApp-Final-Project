@@ -7,7 +7,7 @@ from app.main import create_app
 from app.repo.memory_repo import MemoryRepo
 from app.services.ai import MockAI
 from app.services.platforms.mock import MockPublisher
-from app.services.pexels import MockPictures
+from app.services.pictures import MockPictures
 from app.services.research import MockResearch
 from app.services.webfetch import FetchError, Fetched
 from app.services.storage import MemoryStorage

@@ -81,7 +81,7 @@ class Reference(BaseModel):
     summary: str = Field(default="", max_length=1500)
     image_url: str | None = Field(default=None, max_length=2000)
     # When the picture does not come from the article itself (Newsio has no pictures, so the user
-    # picks a keyword stock photo): its credit ("<photographer> · Pexels") and photo page.
+    # picks a keyword stock photo): its credit ("<photographer> · Pixabay") and photo page.
     image_source: str = Field(default="", max_length=120)
     image_page: str | None = Field(default=None, max_length=2000)
 

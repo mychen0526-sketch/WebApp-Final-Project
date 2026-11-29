@@ -264,7 +264,7 @@ def test_citation_in_english_and_without_link():
     assert "🔗" not in with_source("Body.", _ref(), link=False)
 
 
-# ---------------------------------------------------------------- 找圖片: keyword stock photos (Pexels)
+# ---------------------------------------------------------------- 找圖片: keyword stock photos (Pexels, optional)
 PEXELS_PHOTO = {
     "id": 2014422,
     "url": "https://www.pexels.com/photo/brown-rocks-2014422/",
@@ -314,20 +314,122 @@ def test_pexels_errors_are_chinese(status, words):
 def test_pictures_endpoint(client, services):
     body = client.post("/api/research/pictures", json={"query": "半導體"}).json()
     assert body["backend"] == "mock" and len(body["results"]) == 3
-    assert body["results"][0]["image_source"].endswith("· Pexels")
+    assert body["results"][0]["image_source"].endswith("· Pixabay")
+    assert body["credit"] == {"name": "Pixabay", "url": "https://pixabay.com/"}
     assert client.post("/api/research/pictures", json={"query": "  "}).status_code == 422
     assert client.post("/api/research/pictures", json={"query": "x" * 201}).status_code == 422
     services.pictures = None
     resp = client.post("/api/research/pictures", json={"query": "AI"})
-    assert resp.status_code == 503 and "PEXELS_API_KEY" in resp.json()["message"]
+    assert resp.status_code == 503 and "PIXABAY_API_KEY" in resp.json()["message"]
 
 
-def test_build_pictures_needs_a_pexels_key():
-    from app.services.pexels import PexelsPictures, build_pictures
+def test_build_pictures_picks_the_source_by_key():
+    from app.services.pexels import PexelsPictures
+    from app.services.pictures import build_pictures
+    from app.services.pixabay import PixabayPictures
 
-    assert build_pictures(Settings(_env_file=None, mock_ai=False)) is None
-    assert isinstance(build_pictures(Settings(_env_file=None, mock_ai=False, pexels_api_key="k")), PexelsPictures)
-    assert build_pictures(Settings(_env_file=None, mock_ai=False, pexels_api_key="k", picture_search="off")) is None
+    def build(**kw):
+        return build_pictures(Settings(_env_file=None, mock_ai=False, **kw))
+
+    assert build() is None
+    assert isinstance(build(pexels_api_key="k"), PexelsPictures)
+    assert isinstance(build(pixabay_api_key="k"), PixabayPictures)
+    assert isinstance(build(pixabay_api_key="k", pexels_api_key="k2"), PixabayPictures)  # Pixabay first
+    assert isinstance(build(pixabay_api_key="k", pexels_api_key="k2", picture_search="pexels"), PexelsPictures)
+    assert build(pexels_api_key="k", picture_search="pixabay") is None  # forced source without its key
+    assert build(pixabay_api_key="k", picture_search="off") is None
+
+
+# ---------------------------------------------------------------- 找圖片: Pixabay (default source)
+PIXABAY_HIT = {
+    "id": 195893,
+    "pageURL": "https://pixabay.com/photos/chip-circuit-195893/",
+    "tags": "chip, circuit, semiconductor",
+    "previewURL": "https://cdn.pixabay.com/photo/2013/10/15/09/12/chip-195893_150.jpg",
+    "webformatURL": "https://pixabay.com/get/abc_640.jpg",
+    "largeImageURL": "https://pixabay.com/get/abc_1280.jpg",
+    "user_id": 1234,
+    "user": "Hans",
+}
+
+
+def _pixabay(handler, **kw):
+    from app.services.pixabay import PixabayPictures
+
+    return PixabayPictures("pb-key", transport=httpx.MockTransport(handler), **kw)
+
+
+def test_pixabay_search_request_and_mapping():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"total": 2, "totalHits": 2, "hits": [PIXABAY_HIT, {"pageURL": "http://x", "largeImageURL": "http://y"}]})
+
+    got = _pixabay(handler).search(" 半導體   晶片 " + "x" * 200, 2)
+    params = dict(seen[0].url.params)
+    assert params["key"] == "pb-key" and params["lang"] == "zh" and params["image_type"] == "photo"
+    assert params["safesearch"] == "true" and params["per_page"] == "3"  # Pixabay minimum is 3
+    assert params["q"].startswith("半導體 晶片 x") and len(params["q"]) == 100
+    assert got == [{
+        "image_url": PIXABAY_HIT["largeImageURL"],
+        "thumb_url": PIXABAY_HIT["webformatURL"],
+        "image_source": "Hans · Pixabay",
+        "image_page": PIXABAY_HIT["pageURL"],
+        "photographer": "Hans",
+        "photographer_url": "https://pixabay.com/users/Hans-1234/",
+        "alt": "chip, circuit, semiconductor",
+    }]
+
+
+def test_pixabay_caches_24_hours():
+    calls = []
+    now = [0.0]
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"hits": [PIXABAY_HIT]})
+
+    pictures = _pixabay(handler, clock=lambda: now[0])
+    first = pictures.search("AI", 5)
+    assert pictures.search("ai", 5) == first and len(calls) == 1  # same keyword: no new request
+    pictures.search("AI chip", 5)
+    assert len(calls) == 2
+    now[0] = 24 * 3600 + 1
+    pictures.search("AI", 5)
+    assert len(calls) == 3  # expired
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "words"),
+    [(429, "", "每分鐘 100 次"), (400, "[ERROR 400] Invalid or missing API key", "金鑰"), (400, "bad", "稍後再試"), (500, "", "稍後再試")],
+)
+def test_pixabay_errors_are_chinese_and_hide_the_key(status, text, words, caplog):
+    with pytest.raises(ResearchError, match=words):
+        _pixabay(lambda r: httpx.Response(status, text=text)).search("AI")
+    assert "pb-key" not in caplog.text
+
+
+def test_pixabay_network_error_does_not_log_the_key(caplog):
+    def handler(request):
+        raise httpx.ConnectError("boom", request=request)
+
+    with pytest.raises(ResearchError, match="稍後再試"):
+        _pixabay(handler).search("AI")
+    assert "pb-key" not in caplog.text
+
+
+def test_newsio_text_with_a_pixabay_photo_credits_both(client, services):
+    from .conftest import jpeg_bytes
+
+    photo = PIXABAY_HIT["largeImageURL"]
+    services.fetcher.add(photo, jpeg_bytes())
+    ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
+    ref.update(image_url=photo, image_source="Hans · Pixabay", image_page=PIXABAY_HIT["pageURL"])
+    post = create_post(client, reference=ref, image_mode="photo")
+    assert post["canvas_json"]["credit"] == "圖片來源：Hans · Pixabay"
+    assert [i["source"] for i in post["images"]] == ["reference"]  # downloaded and stored, not hotlinked
+    assert "📰 引用來源｜Newsio" in post["caption_linkedin"] and "Pixabay" not in post["caption_linkedin"]
 
 
 def test_newsio_text_with_a_pexels_photo_credits_both(client, services):

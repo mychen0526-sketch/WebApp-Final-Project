@@ -660,7 +660,7 @@ function Studio({ user, onLogout }) {
       // Base the next post on an article. mode: photo (use its picture) / blend (AI 融合) / ai (text only).
       useSource(source, mode = source.image_url ? 'photo' : 'ai') {
         const current = stateRef.current
-        const facts = [source.summary, source.source && `（${source.source}${source.published ? `，${source.published}` : ''}）`].filter(Boolean).join('')
+        const facts = [source.summary, source.published && `（${source.published}）`].filter(Boolean).join('')
         patch({
           page: 'workspace',
           stage: 'write',

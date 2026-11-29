@@ -309,6 +309,8 @@ def test_banned_citation_phrases_are_removed():
     assert scrub_citations("根據 Newsio 報導，台積電擴產。") == "台積電擴產。"
     assert scrub_citations("According to Newsio, TSMC grows.") == "TSMC grows."
     assert "引用來源" not in with_source("📰 引用來源｜Newsio\n正文", _ref())
+    for keep in ("論文要標清楚引用來源，避免抄襲。", "根據Newsio的資料庫，", "Super Newsio", "per Newsiox"):
+        assert scrub_citations(keep) == keep
 
 
 # ---------------------------------------------------------------- 找圖片: keyword stock photos (Pexels, optional)

@@ -111,9 +111,9 @@ def source_block(reference: Reference, language: str = "zh", link: bool = True, 
 
 # Phrases the model may still write despite the prompt; removed from generated copy.
 _BANNED_CITES = [
-    re.compile(r"(根據|依據|據)\s*Newsio\s*(的)?\s*(報導|新聞|消息|資料)?\s*[，,、：:]?\s*"),
-    re.compile(r"(according to|as reported by|per)\s+Newsio('s)?\s*(report|story|article)?\s*[,:]?\s*", re.I),
-    re.compile(r"(📰\s*)?引用來源\s*[｜|：:]?\s*"),
+    re.compile(r"(根據|依據)\s*Newsio\s*的?\s*(報導|新聞|消息)\s*(指出|顯示)?\s*[，,、：:]?\s*"),
+    re.compile(r"\b(according to|as reported by|per)\s+Newsio\b('s)?(\s+(report|story|article))?\s*[,:]?\s*", re.I),
+    re.compile(r"(📰\s*)?引用來源\s*[｜|：:]\s*Newsio\s*"),
 ]
 
 

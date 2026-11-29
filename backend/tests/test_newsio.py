@@ -147,13 +147,32 @@ def test_network_error_is_retried_then_reported():
     assert len(calls) == 2
 
 
-def test_auto_prefers_newsio_when_key_is_set():
-    settings = Settings(_env_file=None, newsio_api_key=KEY, tavily_api_key="t", mock_ai=False)
+def test_auto_uses_newsio_only():
+    settings = Settings(_env_file=None, newsio_api_key=KEY, mock_ai=False)
     assert settings.search_mode == "newsio"
     research = build_research(settings)
     assert research.name == "newsio" and research.plan_max == 10 and research.days == 29  # nk_test_ = Sandbox
-    assert Settings(_env_file=None, tavily_api_key="t", mock_ai=False).search_mode == "tavily"
+    # no Newsio key → search is off (the Tavily / Bing RSS fallbacks were removed)
+    assert build_research(Settings(_env_file=None, mock_ai=False)) is None
     assert build_research(Settings(_env_file=None, search_backend="newsio", newsio_api_key="")) is None
+    # old settings that named a removed backend turn search off instead of silently using it
+    for old in ("tavily", "rss"):
+        assert build_research(Settings(_env_file=None, search_backend=old, newsio_api_key=KEY, mock_ai=False)) is None
+    assert build_research(Settings(_env_file=None, mock_ai=True)).name == "mock"
+
+
+def test_research_endpoint_without_newsio_key(client, services):
+    services.research = None
+    resp = client.post("/api/research", json={"query": "AI"})
+    assert resp.status_code == 503 and "NEWSIO_API_KEY" in resp.json()["message"]
+
+
+def test_pictures_work_without_news_search():
+    from app.services.pictures import build_pictures
+    from app.services.pixabay import PixabayPictures
+
+    assert isinstance(build_pictures(Settings(_env_file=None, mock_ai=False, pixabay_api_key="k")), PixabayPictures)
+    assert build_pictures(Settings(_env_file=None, mock_ai=False, pixabay_api_key="k", search_backend="off")) is None
 
 
 def test_research_endpoint_with_newsio(client, services):

@@ -3,7 +3,7 @@ import { PicturePicker } from '../components/PicturePicker.jsx'
 import { Modal } from '../components/ui.jsx'
 import { useStudio } from '../context.js'
 
-const BACKEND_LABEL = { newsio: 'Newsio', tavily: 'Tavily 新聞搜尋', rss: 'Bing 新聞 RSS（示範用）', mock: '示範資料' }
+const BACKEND_LABEL = { newsio: 'Newsio', mock: '示範資料' }
 const QUERY_MAX = 200 // same limit as the backend (ResearchIn.query) and Newsio's q
 
 // Newsio results are Newsio's own text: the credit "資料來源：Newsio" must stay next to it.
@@ -65,7 +65,7 @@ export function DiscoverPage() {
           {research.backend ? `來源：${BACKEND_LABEL[research.backend] || research.backend} · ` : ''}
           {research.backend === 'newsio'
             ? 'Newsio 提供自己撰寫的標題與摘要，不含圖片；可按「找圖片」用關鍵字挑一張圖庫照片（圖卡標註攝影師與圖庫名稱），或只用內容配 AI 底圖。文案會附 Newsio 引用來源。'
-            : '圖片取自原始媒體的分享圖（og:image），圖卡上會標註出處。'}
+            : '示範資料，圖片是範例圖，不是真的新聞照片。'}
           {` · ${research.query.length}/${QUERY_MAX} 字`}
         </p>
       </article>
@@ -85,13 +85,13 @@ export function DiscoverPage() {
       ) : (
         <article className="preview-empty">
           <h3>{research.loading ? '搜尋中…' : '還沒有搜尋'}</h3>
-          <p className="sub">找到的新聞可以直接拿來寫稿；有圖片的可以放進圖卡，或用 AI 融合成品牌風格。</p>
+          <p className="sub">找到的新聞可以直接拿來寫稿，再用「找圖片」挑一張免費圖庫的照片，或只用內容配 AI 底圖。</p>
           {research.error ? <p className="notice bad">{research.error}</p> : null}
         </article>
       )}
 
       <p className="notice" style={{ marginTop: 14 }}>
-        新聞照片多半有著作權。直接使用原圖前請確認授權；不確定時改用「AI 融合」或「只用內容」。來源可信度仍需人工判斷。
+        「找圖片」只用免費圖庫的照片，圖卡會標註作者與圖庫。新聞內容的可信度仍需人工判斷。
       </p>
 
       {picked ? (

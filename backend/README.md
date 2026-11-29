@@ -8,7 +8,7 @@
 | 資料庫／登入／圖片 | Supabase：PostgreSQL、Auth（JWT）、Storage（公開 bucket `post-images`） |
 | AI | 文字：TAIWAN AI RAP（國網中心，OpenAI 相容 API，預設 `gemma-4-31B-it`）；圖卡底圖：fal.ai 的 FLUX.1 [schnell]（約 US$0.003／張） |
 | 社群 | Threads API、Instagram API with Instagram Login、LinkedIn Posts API（個人動態） |
-| 新聞搜尋 | Newsio Partner API（預設，有 `NEWSIO_API_KEY` 時）；備援 Tavily Search 或 Bing News RSS（免金鑰示範，圖片取自原始媒體的 `og:image`） |
+| 新聞搜尋 | Newsio Partner API（`NEWSIO_API_KEY`；沒有 key 時新聞搜尋關閉）。Tavily／Bing News RSS 備援已在 2026-11-29 拿掉 |
 | 部署 | Dockerfile |
 
 ## 快速開始（不需要任何金鑰）
@@ -32,7 +32,7 @@ copy .env.example .env          # 預設：記憶體資料庫、模擬 AI、模�
 3. **圖卡底圖（fal.ai）**：填 `FAL_API_KEY`。底圖不含文字，文字由前端疊上，所以用最便宜的 FLUX.1 [schnell] 就夠。FLUX 只懂英文，會先請 RAP 把主題寫成一句英文畫面描述（`prompts/c_scene.txt`），再套 `prompts/c_image_flux.txt`。沒填金鑰就用漸層底圖。`/health` 的 `ai`、`image` 欄位會顯示實際使用的服務。
 4. **Threads／Instagram**：在 Meta 開發者後台建立 App，填 `THREADS_APP_ID/SECRET`、`INSTAGRAM_APP_ID/SECRET`，並把 `.env` 裡的 redirect URI 加進 App 設定。然後設 `MOCK_PUBLISH=false`。注意：平台要從**公開網址**抓圖，所以真的發布一定要用 Supabase Storage，記憶體模式的圖片網址平台抓不到。
 5. **LinkedIn**：在 https://www.linkedin.com/developers/apps 建立 App，加入「Sign In with LinkedIn using OpenID Connect」與「Share on LinkedIn」兩個 Product，把 `LINKEDIN_REDIRECT_URI` 加到 Auth 頁的 Authorized redirect URLs，填 `LINKEDIN_CLIENT_ID/SECRET`。發到授權者的個人動態（scope：`openid profile w_member_social`）；發到公司專頁需要另外申請 Community Management API。LinkedIn 不從網址抓圖，後端會下載匯出的圖卡再上傳（Images API）。token 60 天到期，到期要重新連結。`LINKEDIN_API_VERSION` 是 `LinkedIn-Version` 標頭（YYYYMM），LinkedIn 約一年淘汰舊版，過期時改成較新的月份。
-6. **新聞搜尋與真實圖片**：預設 `SEARCH_BACKEND=auto`：有 `NEWSIO_API_KEY` 用 Newsio（見下方「Newsio」）；否則有 `TAVILY_API_KEY` 用 Tavily，沒有就用 Bing News RSS（免金鑰，但條款只允許顯示結果，公開使用請換 Tavily）。每則新聞都會讀原文頁的 `og:image` 與媒體名稱；所有對外抓取都經過 `services/webfetch.py`（擋內網位址、限制大小）。圖片用法：`photo` 原圖當底圖並在圖卡標註「圖片來源」；`blend` 用 fal 的 FLUX [dev] image-to-image 依品牌配色重繪（`FAL_BLEND_MODEL`、`FAL_BLEND_STRENGTH`），沒有 fal 金鑰時退回原圖。新聞照片多有著作權，審核頁會提醒確認授權。
+6. **新聞搜尋與圖片**：`SEARCH_BACKEND=auto`（預設）或 `newsio` 都用 Newsio（見下方「Newsio」）；沒有 `NEWSIO_API_KEY` 時新聞搜尋關閉，`MOCK_AI=true` 時用示範資料。Tavily／Bing News RSS 備援已在 2026-11-29 拿掉（它們會顯示媒體的分享圖，有著作權風險；Bing 條款也只允許顯示結果），舊設定 `SEARCH_BACKEND=tavily`／`rss` 會讓搜尋關閉並寫 warning log。圖片只來自「找圖片」的免費圖庫（見下方「找圖片」）；所有對外抓取都經過 `services/webfetch.py`（擋內網位址、限制大小）。圖片用法：`photo` 原圖當底圖並在圖卡標註「圖片來源」；`blend` 用 fal 的 FLUX [dev] image-to-image 依品牌配色重繪（`FAL_BLEND_MODEL`、`FAL_BLEND_STRENGTH`），沒有 fal 金鑰時退回原圖。
 
 前端登入：用 `@supabase/supabase-js` 登入後，把 `session.access_token` 放在每個請求的 `Authorization: Bearer <token>`。
 
@@ -166,7 +166,7 @@ app/
     prompts/         Prompt A～D，一個 prompt 一個檔案
     ai.py            TAIWAN AI RAP 文字生成與模擬 AI
     images.py        fal.ai FLUX 底圖與 image-to-image 融合
-    research.py      新聞搜尋（Tavily／Bing RSS／mock）、og:image、圖片正規化
+    research.py      選新聞搜尋來源（Newsio／mock）、圖片下載與正規化
     newsio.py        Newsio Partner API：搜尋、錯誤處理、每小時下架同步（/changes）
     webfetch.py      對外抓取（擋內網、限大小、逐跳檢查轉址）
     design.py        4 種版型與 4 種配色（與前端 STYLES 對應）

@@ -1,7 +1,7 @@
-"""趨勢情報: search news / trend reports with their real lead pictures. Stateless.
+"""趨勢情報: search news (Newsio) and keyword stock photos. Stateless.
 
-The frontend shows the results; when the user picks one, the article (and optionally its
-picture) travels in POST /api/posts as `reference`, and generation uses it as a fact source
+The frontend shows the results; when the user picks one, the article (and optionally a
+stock picture) travels in POST /api/posts as `reference`, and generation uses it as a fact source
 and a card background (see services/generation.py).
 """
 from fastapi import APIRouter, Depends
@@ -23,7 +23,7 @@ class SearchFailed(GenerationFailed):
 @router.post("/research")
 def research(body: ResearchIn, _: str = Depends(get_current_user), services: Services = Depends(get_services)):
     if services.research is None:
-        raise ServiceUnavailable("伺服器已關閉新聞搜尋（SEARCH_BACKEND=off）")
+        raise ServiceUnavailable("伺服器沒有設定新聞搜尋（NEWSIO_API_KEY），或已關閉（SEARCH_BACKEND=off）")
     try:
         results = services.research.search(body.query, body.limit)
     except ResearchError as exc:

@@ -33,7 +33,7 @@ class MockPictures:
 
 def build_pictures(settings):
     mode = (settings.picture_search or "auto").strip().lower()
-    if mode == "off" or settings.search_mode == "off":
+    if mode == "off" or settings.search_backend == "off":
         return None
     if settings.search_mode == "mock" and not (settings.pixabay_api_key or settings.pexels_api_key):
         return MockPictures()

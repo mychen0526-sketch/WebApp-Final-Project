@@ -131,20 +131,19 @@ generation_failed ─重試→┘                        scheduled ─取消→ 
 }
 ```
 
-**Newsio**（`services/newsio.py`，依 Newsio Partner API v1 規格 2026-11-26）：`GET /v1/search?q=…&lang=zh-TW&sortby=relevance&fields=`，先查近 `NEWSIO_DAYS` 天，沒有結果再查全部歷史。金鑰只在後端、只放 `Authorization` 標頭（不可放網址、不可放前端）。結果是 Newsio 自己寫的標題與摘要，`source` 一律是 `Newsio`、`url` 是 Newsio 文章頁、**沒有圖片**（規格不提供媒體圖片），所以只能「只用內容」配 AI 底圖；貼文最後附引用區塊（合約要求的標示，見下方「引用來源」）。不取 `analysis`，避免把 Newsio 分析當事實呈現。錯誤一律轉成中文訊息；429 依 `Retry-After` 重試一次（≤5 秒），500／503 重試一次。**下架同步**：排程每小時（本機在 scheduler、Lambda 在 `refresh_tokens` 排程）呼叫 `/v1/changes?since=<26 小時前>`，引用到 `removed` 新聞的貼文，`canvas_json.reference` 改成 `null` 並加 `reference_note`（合約要求 24 小時內刪除副本）；已發布到社群平台的文案不會被改。
+**Newsio**（`services/newsio.py`，依 Newsio Partner API v1 規格 2026-11-26）：`GET /v1/search?q=…&lang=zh-TW&sortby=relevance&fields=analysis`，先查近 `NEWSIO_DAYS` 天，沒有結果再查全部歷史。金鑰只在後端、只放 `Authorization` 標頭（不可放網址、不可放前端）。結果是 Newsio 自己寫的標題與摘要，`source` 一律是 `Newsio`、`url` 是 Newsio 文章頁、**沒有圖片**（規格不提供媒體圖片），所以只能「只用內容」配 AI 底圖；貼文最後附文末區塊（見下方「文末區塊」）。`analysis` 只取 `impact.level`（1–6），一律寫成 Newsio 的評級，其餘分析內容不保存、不送給模型，避免把 Newsio 分析當事實呈現；key 沒有 `news:analysis` scope 時沒有這一行。錯誤一律轉成中文訊息；429 依 `Retry-After` 重試一次（≤5 秒），500／503 重試一次。**下架同步**：排程每小時（本機在 scheduler、Lambda 在 `refresh_tokens` 排程）呼叫 `/v1/changes?since=<26 小時前>`，引用到 `removed` 新聞的貼文，`canvas_json.reference` 改成 `null` 並加 `reference_note`（合約要求 24 小時內刪除副本）；已發布到社群平台的文案不會被改。
 
-**找圖片**（`POST /api/research/pictures`，`services/pictures.py` 選來源）：Newsio 沒有圖片。使用者按「找圖片」後，用關鍵字（預設是趨勢情報的搜尋詞）搜尋免費圖庫，挑一張放進 `reference.image_url`。預設來源是 **Pixabay**（`services/pixabay.py`，`PIXABAY_API_KEY`，免費，預設每分鐘 100 次；`lang=zh`、只要照片、safesearch）；Pexels（`services/pexels.py`）保留為備選（2026-11-29 Pexels key 被暫停）。`PICTURE_SEARCH`：`auto`＝有 Pixabay key 用 Pixabay，否則有 Pexels key 用 Pexels，都沒有就關閉；`pixabay`／`pexels` 強制一種；`off` 關閉。`image_source` 是「<攝影師> · Pixabay」、`image_page` 是照片頁，之後走原本的 `photo`／`blend` 流程（SafeFetcher 下載、裁成 1080²），所以圖片會存到我們自己的 storage，不會長期外連（Pixabay 規定不可永久 hotlink，搜尋結果網址約 24 小時失效）。Pixabay 也規定搜尋結果要快取 24 小時：後端用行程內快取（同一關鍵字 24 小時內不重打 API）。回應的 `credit` 是來源名稱與網址，挑圖視窗顯示「圖片來源：Pixabay」連結，攝影師名稱連到照片頁。圖卡的「圖片來源」標攝影師與圖庫；文案的引用來源仍是 Newsio。沒設 key 時按鈕會顯示「伺服器沒有設定圖片搜尋」。
+**找圖片**（`POST /api/research/pictures`，`services/pictures.py` 選來源）：Newsio 沒有圖片。使用者按「找圖片」後，用關鍵字（預設是趨勢情報的搜尋詞）搜尋免費圖庫，挑一張放進 `reference.image_url`。預設來源是 **Pixabay**（`services/pixabay.py`，`PIXABAY_API_KEY`，免費，預設每分鐘 100 次；`lang=zh`、只要照片、safesearch）；Pexels（`services/pexels.py`）保留為備選（2026-11-29 Pexels key 被暫停）。`PICTURE_SEARCH`：`auto`＝有 Pixabay key 用 Pixabay，否則有 Pexels key 用 Pexels，都沒有就關閉；`pixabay`／`pexels` 強制一種；`off` 關閉。`image_source` 是「<攝影師> · Pixabay」、`image_page` 是照片頁，之後走原本的 `photo`／`blend` 流程（SafeFetcher 下載、裁成 1080²），所以圖片會存到我們自己的 storage，不會長期外連（Pixabay 規定不可永久 hotlink，搜尋結果網址約 24 小時失效）。Pixabay 也規定搜尋結果要快取 24 小時：後端用行程內快取（同一關鍵字 24 小時內不重打 API）。回應的 `credit` 是來源名稱與網址，挑圖視窗顯示「圖片來源：Pixabay」連結，攝影師名稱連到照片頁。圖卡的「圖片來源」標攝影師與圖庫；文案的文末連結仍是 Newsio。沒設 key 時按鈕會顯示「伺服器沒有設定圖片搜尋」。
 
-**引用來源**（`generation.py` 的 `source_block`）：有 `reference` 時，貼文最後（hashtag 之前）加上：
+**文末區塊**（`generation.py` 的 `source_block`）：有 `reference` 時，貼文最後（hashtag 之前）加上：
 
 ```
 —
-📰 引用來源｜Newsio
-<新聞標題，最多 60 字>
-🔗 newsio.io/zh-TW/n/<id>
+Newsio 評級這份報導為第 <1–6> 級影響力等級（共 6 級）   ← Newsio 沒有評級時不加
+詳情可見 newsio.io/zh-TW/n/<id>
 ```
 
-平台的內文只接受純文字，沒辦法把連結藏在文字後面，所以網址只拿掉 `https://`。Threads 放不下 500 字時先拿掉標題，還是放不下就不加。Instagram 的連結不能點，所以只放前三行。app 內的預覽（`components/CaptionText.jsx`）會把標題顯示成超連結，並隱藏網址那一行。
+用詞依 Newsio 開發者 2026-11-29 的建議：不寫「根據 Newsio 報導」（報導者是原始媒體），也不寫「引用來源」。`b_copy.txt`／`e_adjust.txt` 要模型不寫出處句，`scrub_citations` 再把模型仍寫出的「根據 Newsio…」「According to Newsio」「引用來源」拿掉（生成與 AI 微調都會過）。英文是 `Newsio rates this story at impact level <n> of 6`／`Details: <url>`。平台的內文只接受純文字，所以網址只拿掉 `https://`。Threads 放不下 500 字時先拿掉評級那一行，還是放不下就不加。Instagram 的連結不能點，但網址照樣放（讀者看得到）。app 內的預覽（`components/CaptionText.jsx`）把網址顯示成超連結，文字和會發出去的一樣。
 
 **新聞圖片**：建立或重新生成時帶 `reference`（`/api/research` 的一筆結果）與 `image_mode`（`photo`／`blend`／`ai`）。文案會引用它並在 LinkedIn（與放得下時的 Threads）文末附原文連結；圖片下載後裁成 1080² JPEG 存為 `post_images.source = reference`。`canvas_json` 會多 `reference`、`image_mode`、`credit`（圖卡上的出處）、`image_note`（圖片不能用時改用 AI 底圖的原因）。重新生成不帶 `reference` 沿用原本的，帶 `null` 移除。模板優先於新聞圖片。
 

@@ -24,6 +24,7 @@ LinkedIn 文案：
 【規則】
 - 語言：{language_rule}
 - 不得編造數字、日期、引言或來源
+- 不要寫「根據某某報導」「引用來源」這類出處句；文末「—」之後的區塊保持原樣
 - 圖卡標題 20 字以內、副標 30 字以內
 - Threads {threads_limit}以內不加 hashtag；Instagram 文末保留 3～5 個 hashtag；LinkedIn 3000 字以內、文末 3 個 hashtag
 - 只輸出有改動的欄位；沒改的欄位不要出現

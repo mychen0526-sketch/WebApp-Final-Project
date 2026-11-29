@@ -5,11 +5,13 @@ What the agreement / spec asks of us, and where it is handled:
 - The key is server-side only and goes in `Authorization: Bearer`, never in the URL (§3).
 - Newsio's text may be shown with the credit "資料來源：Newsio" / "Source: Newsio" and a link to
   the article's `url` (§10): every result carries `source = attribution` ("Newsio") and the
-  Newsio `url`, and generation appends "資料來源：Newsio <url>" to the captions as before.
+  Newsio `url`; generation ends each caption with Newsio's impact rating and "詳情可見 <url>".
 - No media pictures are ever provided (§4), so results have `image_url = None` and the UI offers
   「只用內容」 (AI background). We do not scrape the Newsio page for a picture either.
-- `analysis` must never be shown as fact (§10): we request `fields=` (no optional groups), so it
-  is never fetched.
+- `analysis` must never be shown as fact (§10): we request `fields=analysis` and keep only
+  `impact.level`, which is always worded as Newsio's rating ("Newsio 評級…"). The rest of the
+  analysis (hook / why / next) is dropped and never reaches the model. Keys without the
+  news:analysis scope just get no `analysis` group (§4), so the rating line is left out.
 - Removed articles must be deleted from stored copies within 24 h, and /changes must be synced at
   least every 24 h (§8, §10): `sync_takedowns` runs hourly from the scheduler and drops the stored
   `canvas_json.reference` of any post that cites a removed article.
@@ -132,7 +134,15 @@ def to_reference(row: dict) -> Reference | None:
         published=(row.get("published_at") or "")[:10] or None,
         summary=_clip("\n".join(f"・{s.strip()}" for s in summary if isinstance(s, str) and s.strip()), 1500),
         image_url=None,  # Newsio never provides media pictures (§4)
+        impact_level=_impact_level(row),
     )
+
+
+def _impact_level(row: dict) -> int | None:
+    analysis = row.get("analysis")
+    impact = analysis.get("impact") if isinstance(analysis, dict) else None
+    level = impact.get("level") if isinstance(impact, dict) else None
+    return level if isinstance(level, int) and not isinstance(level, bool) and 1 <= level <= 6 else None
 
 
 class NewsioResearch:
@@ -156,7 +166,7 @@ class NewsioResearch:
             "lang": self.lang,
             "sortby": "relevance",
             "max": str(max(1, min(limit, self.plan_max))),
-            "fields": "",  # no optional groups: analysis must not be shown as fact (§10)
+            "fields": "analysis",  # only for impact.level, shown as Newsio's rating (§10)
         }
         if recent and self.days:
             params["from"] = _iso(datetime.now(timezone.utc) - timedelta(days=self.days))

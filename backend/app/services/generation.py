@@ -69,13 +69,17 @@ def credit_of(reference: Reference, language: str = "zh") -> str:
     return f"{label}{reference.source or reference.url.split('/')[2]}"
 
 
-# The citation block at the end of a post. Threads / LinkedIn / Instagram captions are plain text
-# (no anchor text), so the block is laid out on its own lines and the link is shown without the
-# scheme; the app's own preview renders it as a hyperlinked title (frontend CaptionText).
+# The block at the end of a post. Threads / LinkedIn / Instagram captions are plain text (no anchor
+# text), so the link is shown without the scheme on its own line; the app's own preview renders it
+# as a hyperlink (frontend CaptionText). Wording (Newsio's guidance, 2026-11-29): never "根據 Newsio
+# 報導" (the reporter is the original outlet) and never "引用來源"; say how Newsio rated the story
+# and "詳情可見 <url>".
 SOURCE_DIVIDER = "—"
-SOURCE_HEAD = {"zh": "📰 引用來源｜", "en": "📰 Source | ", "both": "📰 引用來源 Source｜"}
-LINK_MARK = "🔗 "
-SOURCE_TITLE_MAX = 60
+IMPACT_LINE = {
+    "zh": "Newsio 評級這份報導為第 {n} 級影響力等級（共 6 級）",
+    "en": "Newsio rates this story at impact level {n} of 6",
+}
+DETAIL_HEAD = {"zh": "詳情可見 ", "en": "Details: ", "both": "詳情可見 Details: "}
 
 
 def display_url(url: str) -> str:
@@ -83,28 +87,58 @@ def display_url(url: str) -> str:
     return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
 
 
-def source_block(reference: Reference, language: str = "zh", link: bool = True, title: bool = True) -> str:
-    name = reference.source or ("original" if language == "en" else "原文")
-    lines = [SOURCE_DIVIDER, f"{SOURCE_HEAD.get(language, SOURCE_HEAD['zh'])}{name}"]
-    if title:
-        head = " ".join(reference.title.split())
-        lines.append(head if len(head) <= SOURCE_TITLE_MAX else head[: SOURCE_TITLE_MAX - 1] + "…")
+def impact_line(reference: Reference, language: str = "zh") -> str | None:
+    level = reference.impact_level
+    if not level:
+        return None
+    if language == "both":
+        return "\n".join(IMPACT_LINE[k].format(n=level) for k in ("zh", "en"))
+    return IMPACT_LINE.get(language, IMPACT_LINE["zh"]).format(n=level)
+
+
+def detail_line(reference: Reference, language: str = "zh") -> str:
+    return f"{DETAIL_HEAD.get(language, DETAIL_HEAD['zh'])}{display_url(reference.url)}"
+
+
+def source_block(reference: Reference, language: str = "zh", link: bool = True, impact: bool = True) -> str:
+    lines = [SOURCE_DIVIDER]
+    if impact and (line := impact_line(reference, language)):
+        lines.append(line)
     if link:
-        lines.append(f"{LINK_MARK}{display_url(reference.url)}")
-    return "\n".join(lines)
+        lines.append(detail_line(reference, language))
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+
+# Phrases the model may still write despite the prompt; removed from generated copy.
+_BANNED_CITES = [
+    re.compile(r"(根據|依據|據)\s*Newsio\s*(的)?\s*(報導|新聞|消息|資料)?\s*[，,、：:]?\s*"),
+    re.compile(r"(according to|as reported by|per)\s+Newsio('s)?\s*(report|story|article)?\s*[,:]?\s*", re.I),
+    re.compile(r"(📰\s*)?引用來源\s*[｜|：:]?\s*"),
+]
+
+
+def scrub_citations(text: str | None) -> str | None:
+    if not text:
+        return text
+    for pattern in _BANNED_CITES:
+        text = pattern.sub("", text)
+    return text
 
 
 def with_source(text: str, reference: Reference | None, limit: int | None = None, language: str = "zh", link: bool = True) -> str:
-    """Append the citation block (once) so readers can check the source. When it does not fit
-    `limit`, the article title is dropped first; if it still does not fit, the text is kept as is."""
+    """Append the end block (once) so readers can check the story. When it does not fit `limit`,
+    the impact line is dropped first; if it still does not fit, the text is kept as is."""
+    text = scrub_citations(text)
     if not reference or not text:
         return text
-    head_line = source_block(reference, language, link=False, title=False).splitlines()[-1]
-    if reference.url in text or display_url(reference.url) in text or head_line in text:
+    if reference.url in text or display_url(reference.url) in text:
         return text
     body, tags = split_hashtags(text.rstrip())
-    for title in (True, False):
-        out = f"{body}\n\n{source_block(reference, language, link, title)}" + (f"\n\n{tags}" if tags else "")
+    for impact in (True, False):
+        block = source_block(reference, language, link, impact)
+        if not block:
+            continue
+        out = f"{body}\n\n{block}" + (f"\n\n{tags}" if tags else "")
         if limit is None or len(out) <= limit:
             return out
     return text
@@ -256,8 +290,8 @@ def run_generation(
             "status": Status.EDITING.value,
             "title": headline,
             "caption_threads": with_source(captions.threads, reference, THREADS_MAX_CHARS, language),
-            # Instagram captions cannot hold clickable links: credit the source in words only
-            "caption_instagram": with_source(captions.instagram, reference, INSTAGRAM_MAX_CHARS, language, link=False),
+            # Instagram links are not clickable, but the address is still readable there
+            "caption_instagram": with_source(captions.instagram, reference, INSTAGRAM_MAX_CHARS, language),
             "caption_linkedin": with_source(linkedin, reference, language=language),
             "canvas_json": build_canvas(design_choice, url, texts, picture),
             "generation_error": None,

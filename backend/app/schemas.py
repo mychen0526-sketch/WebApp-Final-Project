@@ -84,6 +84,8 @@ class Reference(BaseModel):
     # picks a keyword stock photo): its credit ("<photographer> · Pixabay") and photo page.
     image_source: str = Field(default="", max_length=120)
     image_page: str | None = Field(default=None, max_length=2000)
+    # Newsio's own impact rating of the story (analysis.impact.level, 1–6); None when unrated.
+    impact_level: int | None = Field(default=None, ge=1, le=6)
 
     @field_validator("url", "image_url", "image_page")
     @classmethod

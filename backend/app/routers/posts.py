@@ -26,6 +26,7 @@ from ..schemas import (
 )
 from ..services import design, safety
 from ..services.ai import AIError
+from ..services.generation import scrub_citations
 from ..services.publishing import caption_for, unverifiable_uncertain
 from ..services.storage import image_path
 from ..services.uploads import read_image
@@ -328,7 +329,11 @@ def adjust(
         result = services.ai.adjust(body, post_language(post))
     except AIError as exc:
         raise GenerationFailed(str(exc)) from exc
-    return result.model_dump(exclude_none=True)
+    out = result.model_dump(exclude_none=True)
+    for field in ("threads", "instagram", "linkedin"):
+        if field in out:
+            out[field] = scrub_citations(out[field])
+    return out
 
 
 @router.patch("/{post_id}")

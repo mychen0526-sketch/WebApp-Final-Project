@@ -132,7 +132,7 @@ def prompt_candidates(goal: str, tone: str | None) -> str:
 def reference_text(reference: Reference | None) -> str:
     if not reference:
         return "（無，只用發文目標裡的資訊）"
-    lines = [f"標題：{reference.title}", f"出處：{reference.source or '未知媒體'}"]
+    lines = [f"標題：{reference.title}"]  # no outlet name: the copy must not say "根據…報導"
     if reference.published:
         lines.append(f"日期：{reference.published}")
     if reference.summary:
@@ -400,7 +400,7 @@ class MockAI:
             [f"Quick take: {candidate.title}", "", "Here is why it matters for teams building with AI.", "", "What do you think? 👇"]
         )
         instagram = threads + "\n\n#AI #TechTrends #Startups"
-        cited = f'According to {reference.source or "the report"} ("{reference.title}"), ' if reference else ""
+        cited = f'On "{reference.title}": ' if reference else ""
         linkedin = "\n\n".join(
             [
                 f"Quick take: {candidate.title}",
@@ -423,7 +423,7 @@ class MockAI:
             lines = [candidate.angle + "？", "", candidate.hook, "", "想聽聽你的看法 💬"]
         threads = "\n".join(lines)
         instagram = threads + "\n\n#AI #科技趨勢 #新創 #產品開發"
-        cited = f"根據{reference.source or '報導'}「{reference.title}」，" if reference else ""
+        cited = f"關於「{reference.title}」：" if reference else ""
         linkedin = "\n\n".join(
             [
                 candidate.hook,

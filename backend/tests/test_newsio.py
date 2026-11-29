@@ -31,7 +31,10 @@ ROW = {
     "entities": [],
     "timeline_ids": [],
     "attribution": "Newsio",
+    "analysis": {"label": "Newsio 分析", "impact": {"level": 4, "basis": "estimate"}, "hook": "不能出現在文案"},
 }
+IMPACT = "Newsio 評級這份報導為第 4 級影響力等級（共 6 級）"
+DETAIL = f"詳情可見 newsio.io/zh-TW/n/{NEWS_ID}"
 
 
 def make_client(handler, sleeps=None):
@@ -55,7 +58,7 @@ def test_search_sends_key_in_header_only_and_documented_params():
     assert KEY not in str(req.url)  # §3: never in the URL
     params = dict(req.url.params)
     assert set(params) == {"q", "lang", "sortby", "max", "fields", "from"}  # §6: unknown params are a 400
-    assert params["q"] == "台積電" and params["lang"] == "zh-TW" and params["fields"] == ""
+    assert params["q"] == "台積電" and params["lang"] == "zh-TW" and params["fields"] == "analysis"
     assert params["from"].endswith("Z")
     assert len(refs) == 1
     ref = refs[0]
@@ -186,9 +189,11 @@ def test_post_from_newsio_reference_credits_newsio_and_uses_ai_background(client
     ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
     post = create_post(client, reference=ref, image_mode="photo")  # no picture → AI background
     assert post["canvas_json"]["image_mode"] == "ai"
-    block = f"—\n📰 引用來源｜Newsio\n{ROW['headline']}\n🔗 newsio.io/zh-TW/n/{NEWS_ID}"
-    assert block in post["caption_linkedin"] and "https://newsio.io" not in post["caption_linkedin"]
-    assert f"🔗 newsio.io/zh-TW/n/{NEWS_ID}" in post["caption_threads"] and len(post["caption_threads"]) <= 500
+    assert f"—\n{IMPACT}\n{DETAIL}" in post["caption_linkedin"] and "https://newsio.io" not in post["caption_linkedin"]
+    assert DETAIL in post["caption_threads"] and len(post["caption_threads"]) <= 500
+    assert DETAIL in post["caption_instagram"]
+    for caption in (post["caption_threads"], post["caption_instagram"], post["caption_linkedin"]):
+        assert "引用來源" not in caption and "根據" not in caption and "不能出現在文案" not in caption
 
 
 def test_article_id():
@@ -254,33 +259,56 @@ def test_takedown_sync_is_a_noop_without_newsio(services):
 def _ref(**kw):
     from app.schemas import Reference
 
-    return Reference(title=kw.get("title", ROW["headline"]), url=ROW["url"], source="Newsio")
+    return Reference(title=kw.get("title", ROW["headline"]), url=ROW["url"], source="Newsio", impact_level=kw.get("impact_level"))
 
 
 def test_citation_block_goes_above_trailing_hashtags():
     from app.services.generation import with_source
 
-    out = with_source("正文第一段。\n\n#AI #半導體", _ref())
-    assert out == f"正文第一段。\n\n—\n📰 引用來源｜Newsio\n{ROW['headline']}\n🔗 newsio.io/zh-TW/n/{NEWS_ID}\n\n#AI #半導體"
-    assert with_source(out, _ref()) == out  # never added twice
+    out = with_source("正文第一段。\n\n#AI #半導體", _ref(impact_level=4))
+    assert out == f"正文第一段。\n\n—\n{IMPACT}\n{DETAIL}\n\n#AI #半導體"
+    assert with_source(out, _ref(impact_level=4)) == out  # never added twice
+
+
+def test_citation_block_without_rating_keeps_the_link():
+    from app.services.generation import with_source
+
+    assert with_source("正文。", _ref()) == f"正文。\n\n—\n{DETAIL}"
+
+
+def test_impact_level_only_from_valid_analysis():
+    from app.services.newsio import to_reference
+
+    assert to_reference(ROW).impact_level == 4
+    for analysis in (None, {}, {"impact": {"level": None}}, {"impact": {"level": 9}}, {"impact": {"level": "4"}}):
+        assert to_reference({**ROW, "analysis": analysis}).impact_level is None
 
 
 def test_citation_block_shrinks_to_fit_threads_then_gives_up():
     from app.services.generation import with_source
 
-    long_title = _ref(title="很長的標題" * 30)
-    out = with_source("x" * 300, long_title, 500)
-    assert "很長的標題" in out and out.count("…") == 1 and len(out) <= 500  # title clipped to 60
-    tight = with_source("x" * 400, long_title, 500)
-    assert "📰 引用來源｜Newsio" in tight and "很長的標題" not in tight and len(tight) <= 500
-    assert with_source("x" * 495, long_title, 500) == "x" * 495
+    ref = _ref(impact_level=4)
+    full = with_source("x" * 380, ref, 500)
+    assert IMPACT in full and len(full) <= 500
+    tight = with_source("x" * 420, ref, 500)
+    assert IMPACT not in tight and DETAIL in tight and len(tight) <= 500
+    assert with_source("x" * 495, ref, 500) == "x" * 495
 
 
 def test_citation_in_english_and_without_link():
     from app.services.generation import with_source
 
-    assert "📰 Source | Newsio" in with_source("Body.", _ref(), language="en")
-    assert "🔗" not in with_source("Body.", _ref(), link=False)
+    out = with_source("Body.", _ref(impact_level=4), language="en")
+    assert "Newsio rates this story at impact level 4 of 6" in out and f"Details: newsio.io/zh-TW/n/{NEWS_ID}" in out
+    assert "newsio.io" not in with_source("Body.", _ref(impact_level=4), link=False)
+
+
+def test_banned_citation_phrases_are_removed():
+    from app.services.generation import scrub_citations, with_source
+
+    assert scrub_citations("根據 Newsio 報導，台積電擴產。") == "台積電擴產。"
+    assert scrub_citations("According to Newsio, TSMC grows.") == "TSMC grows."
+    assert "引用來源" not in with_source("📰 引用來源｜Newsio\n正文", _ref())
 
 
 # ---------------------------------------------------------------- 找圖片: keyword stock photos (Pexels, optional)
@@ -448,7 +476,7 @@ def test_newsio_text_with_a_pixabay_photo_credits_both(client, services):
     post = create_post(client, reference=ref, image_mode="photo")
     assert post["canvas_json"]["credit"] == "圖片來源：Hans · Pixabay"
     assert [i["source"] for i in post["images"]] == ["reference"]  # downloaded and stored, not hotlinked
-    assert "📰 引用來源｜Newsio" in post["caption_linkedin"] and "Pixabay" not in post["caption_linkedin"]
+    assert DETAIL in post["caption_linkedin"] and "Pixabay" not in post["caption_linkedin"]
 
 
 def test_newsio_text_with_a_pexels_photo_credits_both(client, services):
@@ -462,7 +490,7 @@ def test_newsio_text_with_a_pexels_photo_credits_both(client, services):
     canvas = post["canvas_json"]
     assert canvas["image_mode"] == "photo" and canvas["credit"] == "圖片來源：Joey Farina · Pexels"
     assert [i["source"] for i in post["images"]] == ["reference"]
-    assert "📰 引用來源｜Newsio" in post["caption_linkedin"]  # the text is still cited to Newsio
+    assert DETAIL in post["caption_linkedin"]  # the text still links to Newsio
     assert "Pexels" not in post["caption_linkedin"]
 
     blend = create_post(client, reference=ref, image_mode="blend")

@@ -64,7 +64,7 @@ export function DiscoverPage() {
         <p className="meta" style={{ marginTop: 8 }}>
           {research.backend ? `來源：${BACKEND_LABEL[research.backend] || research.backend} · ` : ''}
           {research.backend === 'newsio'
-            ? 'Newsio 提供自己撰寫的標題與摘要，不含圖片；可按「找圖片」用關鍵字挑一張圖庫照片（圖卡標註攝影師與圖庫名稱），或只用內容配 AI 底圖。文案會附 Newsio 引用來源。'
+            ? 'Newsio 提供自己撰寫的標題與摘要，不含圖片；可按「找圖片」用關鍵字挑一張圖庫照片（圖卡標註攝影師與圖庫名稱），或只用內容配 AI 底圖。文案最後會附 Newsio 的影響力評級與新聞連結。'
             : '示範資料，圖片是範例圖，不是真的新聞照片。'}
           {` · ${research.query.length}/${QUERY_MAX} 字`}
         </p>

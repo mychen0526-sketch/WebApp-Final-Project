@@ -175,10 +175,10 @@ def test_photo_mode_uses_news_picture_and_credits_it(client, services):
     sources = [i["source"] for i in post["images"]]
     assert sources == ["reference"] and canvas["image"]["url"] == post["images"][0]["public_url"]
     # the article is linked so readers can check it
-    link = "🔗 " + REFERENCE["url"].removeprefix("https://")
-    assert link in post["caption_linkedin"] and "📰 引用來源｜示範新聞網" in post["caption_linkedin"]
+    link = "—\n詳情可見 " + REFERENCE["url"].removeprefix("https://")
+    assert link in post["caption_linkedin"] and "引用來源" not in post["caption_linkedin"]
     assert link in post["caption_threads"] and len(post["caption_threads"]) <= 500
-    assert "📰 引用來源｜示範新聞網" in post["caption_instagram"] and "🔗" not in post["caption_instagram"]
+    assert link in post["caption_instagram"] and "根據" not in post["caption_instagram"]
 
 
 def test_unreachable_picture_falls_back_to_ai_background(client):

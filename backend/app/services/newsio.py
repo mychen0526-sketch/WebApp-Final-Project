@@ -82,8 +82,11 @@ class NewsioClient:
                     self.sleep(wait)
                     continue
                 raise ResearchError(f"新聞搜尋太頻繁，請 {max(wait, 1)} 秒後再試")
+            if resp.status_code == 503 and code == "unavailable":
+                # The query itself ran out of time on Newsio's side: the same query would time out
+                # again, so report it now instead of doubling the wait.
+                raise ResearchError("新聞搜尋逾時，請縮短或換個關鍵字再試")
             if resp.status_code in (500, 503):
-                last = _MSG_DOWN if code != "unavailable" else "新聞搜尋逾時，請縮短或換個關鍵字再試"
                 if attempt == 0:
                     self.sleep(2)
                     continue
@@ -176,7 +179,13 @@ class NewsioResearch:
         body = self.client.get("/search", self._params(query, limit, recent=True))
         rows = body.get("data") or []
         if not rows and self.days and not self.plan_days:  # nothing recent: older coverage beats an empty page
-            rows = self.client.get("/search", self._params(query, limit, recent=False)).get("data") or []
+            try:
+                rows = self.client.get("/search", self._params(query, limit, recent=False)).get("data") or []
+            except ResearchError as exc:
+                # The recent search did answer (with nothing); an all-history search often times out
+                # on Newsio's side. "No results" is the truthful answer, not an error.
+                log.info("Newsio all-history fallback failed, returning no results: %s", exc)
+                rows = []
         refs, seen = [], set()
         for row in rows:
             ref = to_reference(row)

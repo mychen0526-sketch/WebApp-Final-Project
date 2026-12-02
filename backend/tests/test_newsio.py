@@ -133,6 +133,50 @@ def test_errors_become_chinese_messages(status, body, words):
     assert words in str(info.value) and KEY not in str(info.value)
 
 
+def test_query_timeout_503_is_not_retried():
+    calls, sleeps = [], []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(503, json={"error": {"code": "unavailable"}})
+
+    with pytest.raises(ResearchError, match="逾時"):
+        NewsioResearch(make_client(handler, sleeps), days=0).search("AI", 3)
+    assert len(calls) == 1 and sleeps == []
+
+
+def test_other_503_is_still_retried_once():
+    calls, sleeps = [], []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(503, json={"error": {"code": "maintenance"}}) if len(calls) == 1 else ok([ROW])
+
+    assert len(NewsioResearch(make_client(handler, sleeps), days=0).search("AI", 3)) == 1
+    assert len(calls) == 2 and sleeps == [2]
+
+
+def test_all_history_fallback_timeout_returns_no_results():
+    seen = []
+
+    def handler(request):
+        seen.append("from" in request.url.params)
+        if "from" in request.url.params:
+            return ok([])  # the recent search answers, with nothing
+        return httpx.Response(503, json={"error": {"code": "unavailable"}})
+
+    assert NewsioResearch(make_client(handler)).search("巴菲特過世", 8) == []
+    assert seen == [True, False]  # one fallback request, no retry
+
+
+def test_recent_search_failure_is_still_an_error():
+    def handler(request):
+        return httpx.Response(503, json={"error": {"code": "unavailable"}})
+
+    with pytest.raises(ResearchError, match="逾時"):
+        NewsioResearch(make_client(handler)).search("AI", 3)
+
+
 def test_firewall_html_403_is_a_config_error():
     with pytest.raises(ResearchError, match="金鑰"):
         NewsioResearch(make_client(lambda r: httpx.Response(403, text="<html>Forbidden</html>"))).search("AI", 3)

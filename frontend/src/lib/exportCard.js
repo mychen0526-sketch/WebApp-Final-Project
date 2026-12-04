@@ -2,6 +2,8 @@
 // 1080×1080 canvas and returns a PNG Blob. The backend publishes this "exported" image, because
 // the AI background it generated has no text on it.
 
+import { hexAlpha, SCRIM_STOPS } from '../studio.js'
+
 const SIZE = 1080
 const FONT = "'DM Sans', 'Noto Sans TC', sans-serif"
 
@@ -44,8 +46,9 @@ function wrap(ctx, text, maxWidth) {
 }
 
 /**
- * @param {object} card { style: [colorA, colorB], background, credit, company, title, subtitle, font, layout }
- *   credit: 「圖片來源：…」 for a news photo; also darkens the text side like the editor does
+ * @param {object} card { style: [colorA, colorB], background, credit, tint, company, title, subtitle, font, layout }
+ *   credit: 「圖片來源：…」 for a news photo
+ *   tint: AI picture / news photo (not a template): the palette shades the text side like the editor does
  * @param {number} boardWidth on-screen width of the artboard, so sizes scale like the preview
  */
 export async function exportCard(card, boardWidth = 520) {
@@ -72,15 +75,16 @@ export async function exportCard(card, boardWidth = 520) {
   const blockWidth = Math.min(SIZE * 0.72, 380 * scale)
   const textBelow = card.layout.text.y > 50
 
-  // news photo: dark gradient on the text side + credit line on the other side
-  if (card.background && card.credit) {
-    const shade = textBelow
-      ? ctx.createLinearGradient(0, SIZE, 0, SIZE * 0.35)
-      : ctx.createLinearGradient(0, 0, 0, SIZE * 0.65)
-    shade.addColorStop(0, 'rgba(0,0,0,0.62)')
-    shade.addColorStop(1, 'rgba(0,0,0,0)')
+  // picture card: palette gradient on the text side (same stops as DragCanvas)
+  if (card.background && (card.tint || card.credit)) {
+    const shade = textBelow ? ctx.createLinearGradient(0, SIZE, 0, 0) : ctx.createLinearGradient(0, 0, 0, SIZE)
+    for (const [at, color, alpha] of SCRIM_STOPS) shade.addColorStop(at, hexAlpha(card.style[color], alpha))
     ctx.fillStyle = shade
     ctx.fillRect(0, 0, SIZE, SIZE)
+  }
+
+  // news photo: credit line on the other side
+  if (card.background && card.credit) {
     const creditSize = 10 * scale
     ctx.font = `400 ${creditSize}px ${FONT}`
     ctx.fillStyle = 'rgba(255,255,255,0.85)'

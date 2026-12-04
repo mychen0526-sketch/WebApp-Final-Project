@@ -163,6 +163,24 @@ export function cardCredit(state) {
   return !state.templateId && state.background ? state.credit : null
 }
 
+// An AI picture / news photo hides the palette gradient, so the palette tints the text side instead
+// (templates are the brand's own design and stay as they are).
+export function cardTinted(state) {
+  return !state.templateId && Boolean(state.background)
+}
+
+// '#1f2a37' → 'rgba(31, 42, 55, 0.8)'
+export function hexAlpha(hex, alpha) {
+  const value = Number.parseInt(String(hex).replace('#', ''), 16)
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`
+}
+
+// Palette scrim on the text side of a picture card: [offset 0..1 from that edge, colour index, alpha].
+export const SCRIM_STOPS = [[0, 0, 0.82], [0.35, 0, 0.5], [0.55, 1, 0.22], [0.75, 1, 0]]
+
+export const FONT_MIN = 24
+export const FONT_MAX = 44
+
 export function pageTitle(page) {
   return MENU.find(([id]) => id === page)?.[1] || ''
 }

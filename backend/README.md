@@ -66,7 +66,7 @@ generation_failed ─重試→┘                        scheduled ─取消→ 
 
 - **送審**：至少一個平台；平台帳號已綁定、未過期、未被撤銷；Threads 文案 ≤ 500 字；IG 一定要有圖；圖卡要在最後一次修改後匯出成功（`exported`），否則發出去的會是沒有文字的底圖或舊圖卡。
 - **核准**：`readConfirmed` 和 `rightsConfirmed` 都要是 `true`。
-- **敏感詞**：送審、核准、發布、排程、重試都會掃標題、三版文案與圖卡上看得到的文字（headline、highlight；不畫在圖上的 description 不掃），命中回 422 並列出詞。比對前先做 NFKC（全形轉半形）、不分大小寫、忽略空白與零寬字元（前端 `studio.js` 用同一套規則）。排程到點時發布流程本身再掃一次，命中就記為 `publish_failed`（`error_code = sensitive`）。
+- **敏感詞**：送審、核准、發布、排程、重試都會掃標題、三版文案與圖卡上看得到的文字（headline、highlight，以及編輯器畫在圖卡上的 `canvas_json.ui` 圖卡標題／副標；不畫在圖上的 description 不掃），命中回 422 並列出詞。比對前先做 NFKC（全形轉半形）、不分大小寫、忽略空白與零寬字元（前端 `studio.js` 用同一套規則）。排程到點時發布流程本身再掃一次，命中就記為 `publish_failed`（`error_code = sensitive`）。
 - **圖片**：上傳（`uploaded`、`exported`）只能在 editing；送審後要換圖得先退回。格式依檔案內容判斷，不看 Content-Type。
 - **canvas_json**：上限 64 KB；裡面的圖片網址與模板路徑不會被後端採信，模板一律從資料庫查（只查自己的）。
 - **生成**：失敗或超過 10 分鐘沒完成，一律變成 `generation_failed`，不會卡在生成中。選的模板已刪除時改用 AI 底圖，回應的 `notices` 與 `canvas_json.image_note` 會說明。改寫前若使用者手動改過文案，先把目前的內容存成一個 `mode: "manual"` 的版本。

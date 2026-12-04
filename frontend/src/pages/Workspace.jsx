@@ -20,6 +20,7 @@ import {
   STAGES,
   stageEnabled,
   STYLES,
+  cardTinted,
   TONES,
 } from '../studio.js'
 
@@ -232,6 +233,7 @@ function Canvas({ draggable, compact = false }) {
       compact={compact}
       background={cardBackground(state)}
       credit={cardCredit(state)}
+      tint={cardTinted(state)}
       onLayout={draggable ? moveLayout : undefined}
     />
   )

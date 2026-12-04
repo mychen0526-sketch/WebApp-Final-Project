@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { hexAlpha, SCRIM_STOPS } from '../studio.js'
 
 function clamp(value) {
   return Math.min(86, Math.max(14, value))
@@ -41,15 +42,20 @@ function DragBlock({ pos, label, onMove, draggable, children }) {
   )
 }
 
-// A news photo gets a dark gradient on the text side (so white text stays readable) and a credit line.
-export function DragCanvas({ style, company, title, subtitle = '', font, layout, onLayout, compact = false, background = null, credit = null }) {
+// An AI picture / news photo gets a palette-coloured gradient on the text side (white text stays
+// readable, and 換配色 still shows); a news photo also gets a credit line.
+export function DragCanvas({ style, company, title, subtitle = '', font, layout, onLayout, compact = false, background = null, credit = null, tint = false }) {
   const draggable = Boolean(onLayout)
   const vars = { '--a': style[0], '--b': style[1], '--size': `${font}px` }
   if (background) vars.backgroundImage = `url("${background}")`
   const textBelow = layout.text.y > 50
+  const scrim = background && (tint || credit)
+  const scrimStyle = scrim ? {
+    background: `linear-gradient(${textBelow ? 'to top' : 'to bottom'}, ${SCRIM_STOPS.map(([at, color, alpha]) => `${hexAlpha(style[color], alpha)} ${at * 100}%`).join(', ')})`,
+  } : undefined
   return (
     <article className={`artboard is-free${compact ? ' is-compact' : ''}${background ? ' has-template' : ''}`} style={vars}>
-      {background && credit ? <div className={textBelow ? 'art-scrim from-bottom' : 'art-scrim from-top'} aria-hidden="true" /> : null}
+      {scrim ? <div className="art-scrim" style={scrimStyle} aria-hidden="true" /> : null}
       {background && credit ? <span className={textBelow ? 'art-credit at-top' : 'art-credit'}>{credit}</span> : null}
       {background ? null : (
         <DragBlock draggable={draggable} pos={layout.image} label="拖曳圖形" onMove={(image) => onLayout?.({ ...layout, image })}>

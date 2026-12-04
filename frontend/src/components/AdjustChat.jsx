@@ -1,13 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStudio } from '../context.js'
 import { isAbort } from '../lib/api.js'
-import { STYLES } from '../studio.js'
+import { FONT_MAX, FONT_MIN, STYLES } from '../studio.js'
 
 const SUGGESTIONS = ['標題改成問句', '整篇改短一點', '換一個配色', '標題字放大']
 
 const clip = (text, n = 22) => {
   const flat = (text || '').replaceAll('\n', ' ')
   return flat.length > n ? `${flat.slice(0, n)}…` : flat
+}
+
+const asksBigger = (text) => /字|標題/.test(text) && /放大|加大|大一點|大一些|再大|大些|最大/.test(text)
+const asksSmaller = (text) => /字|標題/.test(text) && /縮小|小一點|小一些|再小|小些|最小/.test(text)
+
+// The title font only goes 24～44: say so when the request runs into either end.
+function fontLimitNote(instruction, font, changes) {
+  if (changes.font !== undefined) return null
+  if (font >= FONT_MAX && asksBigger(instruction)) return `標題字級已經是最大（${FONT_MAX}）了，沒辦法再放大。`
+  if (font <= FONT_MIN && asksSmaller(instruction)) return `標題字級已經是最小（${FONT_MIN}）了，沒辦法再縮小。`
+  return null
 }
 
 // One line per field the AI wants to change, old → new.
@@ -59,8 +70,14 @@ export function AdjustChat() {
       const result = await adjust(instruction, history, controller.signal)
       if (!result) return
       const { reply, ...changes } = result
+      // a "change" to the palette / size it already has would do nothing
+      if (changes.style === was.style) delete changes.style
+      if (changes.font === was.font) delete changes.font
+      const note = fontLimitNote(instruction, was.font, changes)
+      let text = reply
+      if (note && !/最大|最小/.test(reply)) text = Object.keys(changes).length ? `${reply}\n${note}` : note
       const lines = describe(changes, was)
-      setTurns((list) => [...list, { role: 'assistant', text: reply, changes, lines, status: lines.length ? 'pending' : 'none' }])
+      setTurns((list) => [...list, { role: 'assistant', text, changes, lines, status: lines.length ? 'pending' : 'none' }])
     } catch (error) {
       const text = isAbort(error) ? '已停止。' : `沒有完成：${error.message}`
       setTurns((list) => [...list, { role: 'assistant', text, error: true }])

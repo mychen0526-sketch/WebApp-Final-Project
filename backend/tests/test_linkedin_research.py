@@ -240,3 +240,16 @@ def test_resolve_ignores_image_mode_without_reference():
     assert design.resolve(None, None, None, "photo", None)["image_mode"] == "ai"
     ref = Reference.model_validate(REFERENCE).model_dump()
     assert design.resolve(None, None, None, None, ref)["image_mode"] == "photo"
+
+
+def test_sensitive_word_in_card_subtitle_blocks_submit(client):
+    """圖卡副標 lives in canvas_json.ui (there may be no highlight element to copy it into)."""
+    connect(client, "threads")
+    post = create_post(client)
+    canvas = dict(post.get("canvas_json") or {})
+    canvas["texts"] = [t for t in canvas.get("texts") or [] if t.get("textType") != "highlight"]
+    canvas["ui"] = {"title": post["title"], "subtitle": "下一季的未公開產品", "font": 30}
+    client.patch(f"/api/posts/{post['id']}", json={"canvas_json": canvas})
+    export_card(client, post["id"])
+    resp = client.post(f"/api/posts/{post['id']}/submit", json={"platforms": ["threads"]})
+    assert resp.status_code == 422 and resp.json()["detail"]["detected"] == ["未公開產品"]

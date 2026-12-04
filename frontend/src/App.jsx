@@ -13,7 +13,7 @@ import { ReviewPage } from './pages/Review.jsx'
 import { SettingsPage } from './pages/Settings.jsx'
 import { TemplatesPage } from './pages/Templates.jsx'
 import { WorkspacePage } from './pages/Workspace.jsx'
-import { activeDraft, cardBackground, cardCredit, initialState, pageTitle, stageEnabled, STYLES, templateOf } from './studio.js'
+import { activeDraft, cardBackground, cardCredit, cardTinted, initialState, pageTitle, stageEnabled, STYLES, templateOf } from './studio.js'
 
 const PAGES = {
   workspace: WorkspacePage,
@@ -226,6 +226,7 @@ function Studio({ user, onLogout }) {
         style,
         background: cardBackground(current),
         credit: cardCredit(current),
+        tint: cardTinted(current),
         company: current.company,
         title: current.title,
         subtitle: current.subtitle,

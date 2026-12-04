@@ -661,8 +661,6 @@ input[type="range"] { width: 140px; accent-color: var(--ink); }
 
 /* ---------- news photos on the card (趨勢情報) ---------- */
 .art-scrim { position: absolute; inset: 0; pointer-events: none; }
-.art-scrim.from-bottom { background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0) 65%); }
-.art-scrim.from-top { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0) 65%); }
 .art-credit {
   position: absolute;
   right: 18px;

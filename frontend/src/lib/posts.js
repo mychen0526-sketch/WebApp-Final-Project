@@ -123,7 +123,7 @@ export function patchBody(state) {
   const canvas = state.canvas || {}
   const texts = (canvas.texts || []).map((item) => {
     if (item.textType === 'headline') return { ...item, text: state.title.replaceAll('\n', ' ').slice(0, 60) || item.text }
-    if (item.textType === 'highlight' && state.subtitle) return { ...item, text: state.subtitle.slice(0, 60) }
+    if (item.textType === 'highlight') return { ...item, text: state.subtitle.slice(0, 60) }
     return item
   })
   return {

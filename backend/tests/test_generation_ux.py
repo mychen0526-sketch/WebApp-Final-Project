@@ -153,3 +153,19 @@ def test_adjust_only_for_drafts(client):
     post = to_pending(client)
     resp = client.post(f"/api/posts/{post['id']}/adjust", json={"instruction": "改短", "current": {}})
     assert resp.status_code == 409
+
+
+def test_adjust_bigger_font_at_max_says_so(client):
+    post = create_post(client)
+    body = {"instruction": "標題字放大", "current": {"title": "標題", "style": 0, "font": 44}}
+    data = client.post(f"/api/posts/{post['id']}/adjust", json=body).json()
+    assert "font" not in data and "最大" in data["reply"]
+
+
+def test_adjust_drops_no_op_style_and_font(client, services, monkeypatch):
+    from app.schemas import Adjustment
+
+    post = create_post(client)
+    monkeypatch.setattr(services.ai, "adjust", lambda body, language="zh": Adjustment(reply="好", style=2, font=30))
+    body = {"instruction": "換一個配色", "current": {"style": 2, "font": 30}}
+    assert client.post(f"/api/posts/{post['id']}/adjust", json=body).json() == {"reply": "好"}

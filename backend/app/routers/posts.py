@@ -330,6 +330,10 @@ def adjust(
     except AIError as exc:
         raise GenerationFailed(str(exc)) from exc
     out = result.model_dump(exclude_none=True)
+    # "changing" the palette or font size to what it already is would show as a change that does nothing
+    for field in ("style", "font"):
+        if field in out and out[field] == getattr(body.current, field):
+            del out[field]
     for field in ("threads", "instagram", "linkedin"):
         if field in out:
             out[field] = scrub_citations(out[field])

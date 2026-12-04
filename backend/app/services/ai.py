@@ -458,11 +458,17 @@ class MockAI:
             out["style"] = (current.style + 1) % 4
             done.append("換了配色")
         if "大" in text and "字" in text:
-            out["font"] = min(44, current.font + 4)
-            done.append("標題字放大")
+            if current.font >= 44:
+                done.append("標題字級已經是最大（44），沒有再放大")
+            else:
+                out["font"] = min(44, current.font + 4)
+                done.append("標題字放大")
         elif "小" in text and "字" in text:
-            out["font"] = max(24, current.font - 4)
-            done.append("標題字縮小")
+            if current.font <= 24:
+                done.append("標題字級已經是最小（24），沒有再縮小")
+            else:
+                out["font"] = max(24, current.font - 4)
+                done.append("標題字縮小")
         if not done:
             return Adjustment(reply="示範模式只認得：標題改問句、改短、LinkedIn 改正式、換顏色、字放大／縮小。")
         return Adjustment(reply="已" + "、".join(done) + "。", **out)

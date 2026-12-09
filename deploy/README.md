@@ -126,6 +126,7 @@ Vite 產出的 js 和 css 檔名帶有 hash，可以長期快取。只有 `index
 
 ## 在 Lambda 上的行為差異
 
+- **AI 文案改用 Amazon Bedrock**：TAIWAN AI RAP 的閘道只接受台灣的連線，從 AWS 發出的請求一律回 `404 Not Found`。所以 `.env.production` 設定 `TEXT_BACKEND=bedrock`，模型是 `BEDROCK_TEXT_MODEL`（預設 `global.amazon.nova-2-lite-v1:0`），用 Lambda 角色的權限呼叫，不需要金鑰。本機開發不設 `TEXT_BACKEND`，就照樣用 RAP。
 - **背景工作**：生成和發布不會在同一個請求的背景執行，因為回應送出後 Lambda 就凍結了。改成用 `InvocationType=Event` 呼叫自己，事件用 `APP_SECRET` 簽章，見 `backend/app/jobs.py`。非同步重試設為 0，避免同一則貼文被發兩次。
 - **排程**：`SCHEDULER_ENABLED=false`。改由 EventBridge 每分鐘送 `tick`（到點發布、清理卡住的生成和發布），每小時送 `refresh_tokens`。到點發布最多延遲約 1 分鐘。
 - **生成串流**：生成在另一個 Lambda 實例執行，SSE 讀不到它記憶體裡的進度，所以**文案不會逐字出現**。串流每 2 秒查一次資料庫，完成後直接顯示結果。「停止」仍然有效：狀態會立刻改變，背景那次生成的結果會被丟棄。

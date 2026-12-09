@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     rap_api_key: str = ""
     rap_base_url: str = "https://portal.genai.nchc.org.tw/api/v1"
     rap_text_model: str = "gemma-4-31B-it"
+    # "rap" (default) or "bedrock". The RAP gateway refuses non-Taiwan addresses (every request from
+    # AWS gets a bare 404), so the AWS deployment sets TEXT_BACKEND=bedrock; local dev keeps RAP.
+    text_backend: str = "rap"
+    # Amazon Bedrock (Converse API, credentials from the AWS role). Empty region = the Lambda's own.
+    bedrock_text_model: str = "global.amazon.nova-2-lite-v1:0"
+    bedrock_region: str = ""
     ai_timeout_seconds: int = 90
 
     # Card background: FLUX.1 [schnell] on fal.ai (~US$0.003/image). No key → plain gradient.
@@ -118,7 +124,18 @@ class Settings(BaseSettings):
 
     @property
     def ai_is_mock(self) -> bool:
-        return self.mock_ai or not self.rap_api_key
+        if self.mock_ai:
+            return True
+        if self.text_backend == "bedrock":
+            return not self.bedrock_text_model
+        return not self.rap_api_key
+
+    @property
+    def text_backend_name(self) -> str:
+        """What /health reports: mock, rap or bedrock."""
+        if self.ai_is_mock:
+            return "mock"
+        return "bedrock" if self.text_backend == "bedrock" else "rap"
 
     @property
     def search_mode(self) -> str:

@@ -19,6 +19,7 @@ from ..schemas import (
     FeedbackIn,
     PostCreate,
     PostPatch,
+    Reference,
     RegenerateIn,
     RetryIn,
     ScheduleIn,
@@ -26,7 +27,7 @@ from ..schemas import (
 )
 from ..services import design, safety
 from ..services.ai import AIError
-from ..services.generation import scrub_citations
+from ..services.generation import INSTAGRAM_MAX_CHARS, THREADS_MAX_CHARS, reattach_source
 from ..services.publishing import caption_for, unverifiable_uncertain
 from ..services.storage import image_path
 from ..services.uploads import read_image
@@ -334,10 +335,23 @@ def adjust(
     for field in ("style", "font"):
         if field in out and out[field] == getattr(body.current, field):
             del out[field]
-    for field in ("threads", "instagram", "linkedin"):
+    # the model may drop or reword the Newsio end block (Nova on Bedrock always drops it): put it back
+    canvas = post.get("canvas_json") or {}
+    reference = _reference_of(canvas)
+    limits = {"threads": THREADS_MAX_CHARS, "instagram": INSTAGRAM_MAX_CHARS, "linkedin": None}
+    for field, limit in limits.items():
         if field in out:
-            out[field] = scrub_citations(out[field])
+            out[field] = reattach_source(
+                out[field], getattr(body.current, field), reference, limit, post_language(post)
+            )
     return out
+
+
+def _reference_of(canvas: dict) -> Reference | None:
+    try:
+        return Reference.model_validate(canvas["reference"]) if canvas.get("reference") else None
+    except ValueError:
+        return None
 
 
 @router.patch("/{post_id}")

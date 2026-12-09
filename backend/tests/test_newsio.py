@@ -336,14 +336,18 @@ def test_citation_block_shrinks_to_fit_threads_then_gives_up():
     assert IMPACT in full and len(full) <= 500
     tight = with_source("x" * 420, ref, 500)
     assert IMPACT not in tight and DETAIL in tight and len(tight) <= 500
-    assert with_source("x" * 495, ref, 500) == "x" * 495
+    # the link is required: when even the link-only block does not fit, the body is shortened
+    body = "第一句話。" * 99
+    short = with_source(body, ref, 500)
+    assert DETAIL in short and IMPACT not in short and len(short) <= 500
+    assert short.startswith("第一句話。") and short.split("\n\n—")[0].endswith("。")
 
 
 def test_citation_in_english_and_without_link():
     from app.services.generation import with_source
 
     out = with_source("Body.", _ref(impact_level=4), language="en")
-    assert "Newsio rates this story at impact level 4 of 6" in out and f"Details: newsio.io/zh-TW/n/{NEWS_ID}" in out
+    assert "Newsio rates this story at impact level 4 of 6" in out and f"Details: newsio.io/en/n/{NEWS_ID}" in out
     assert "newsio.io" not in with_source("Body.", _ref(impact_level=4), link=False)
 
 
@@ -549,3 +553,78 @@ def test_picture_page_must_be_http(client):
     ref = {"title": "t", "url": ROW["url"], "source": "Newsio", "image_url": "https://cdn.example.com/a.jpg", "image_page": "file:///etc/passwd"}
     resp = client.post("/api/posts", json={"goal": "x", "selected": CANDIDATE, "reference": ref})
     assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------- English posts / AI 微調 keep the block
+EN_IMPACT = "Newsio rates this story at impact level 4 of 6"
+EN_DETAIL = f"Details: newsio.io/en/n/{NEWS_ID}"
+
+
+def test_english_block_is_english_and_links_the_english_page():
+    from app.services.generation import with_source
+
+    out = with_source("Body.\n\n#AI", _ref(impact_level=4), 500, "en")
+    assert out == f"Body.\n\n—\n{EN_IMPACT}\n{EN_DETAIL}\n\n#AI"
+    assert "評級" not in out and "詳情可見" not in out
+    assert with_source(out, _ref(impact_level=4), 500, "en") == out  # the /en/ page counts as cited
+
+
+def test_english_threads_budget_leaves_room_for_the_block():
+    from app.services import ai
+    from app.services.generation import with_source
+
+    # a Threads caption right at the prompt's English limit still gets the whole block
+    limit = int(ai.LANGUAGE_RULES["en"]["threads"].split(" ", 1)[0])
+    out = with_source("x" * limit, _ref(impact_level=4), 500, "en")
+    assert EN_IMPACT in out and EN_DETAIL in out and len(out) <= 500
+    both = int(ai.LANGUAGE_RULES["both"]["threads"].split("總長不超過 ", 1)[1].split(" ", 1)[0])
+    out = with_source("x" * both, _ref(impact_level=4), 500, "both")
+    assert IMPACT in out and EN_IMPACT in out and len(out) <= 500
+
+
+def test_strip_source_block_any_language_keeps_hashtags():
+    from app.services.generation import strip_source_block
+
+    zh = f"正文。\n\n—\n{IMPACT}\n{DETAIL}\n\n#AI #半導體"
+    en = f"Body.\n\n—\n{EN_IMPACT}\n{EN_DETAIL}"
+    assert strip_source_block(zh) == "正文。\n\n#AI #半導體"
+    assert strip_source_block(en) == "Body."
+    assert strip_source_block(f"正文。\n{DETAIL}") == "正文。"  # divider dropped by the model
+    assert strip_source_block("Details: the chip ships in 2027.") == "Details: the chip ships in 2027."
+
+
+def _post_citing(client, services, language):
+    ref = NewsioResearch(make_client(lambda r: ok([ROW]))).search("AI", 1)[0].model_dump()
+    post = create_post(client, language=language, reference=ref, image_mode="ai")
+    assert post["canvas_json"]["reference"]["url"] == ROW["url"]
+    return post
+
+
+@pytest.mark.parametrize("language, impact, detail", [("zh", IMPACT, DETAIL), ("en", EN_IMPACT, EN_DETAIL)])
+def test_adjust_puts_back_the_block_the_model_dropped(client, services, monkeypatch, language, impact, detail):
+    from app.schemas import Adjustment
+
+    post = _post_citing(client, services, language)
+    current = post["caption_threads"]
+    assert detail in current
+    # Nova on Bedrock rewrites the caption without the end block (and sometimes translates it)
+    monkeypatch.setattr(
+        services.ai, "adjust",
+        lambda body, language="zh": Adjustment(reply="ok", threads="短一點的版本。", linkedin=f"正式版。\n—\n{IMPACT}\n{DETAIL}\n\n#AI"),
+    )
+    body = {"instruction": "縮短", "current": {"threads": current, "linkedin": post["caption_linkedin"]}}
+    data = client.post(f"/api/posts/{post['id']}/adjust", json=body).json()
+    assert data["threads"].startswith("短一點的版本。\n\n—\n") and detail in data["threads"]
+    assert data["linkedin"].endswith(f"\n\n#AI") and detail in data["linkedin"]
+    assert data["linkedin"].count("—") == 1
+    if language == "en":
+        assert "詳情可見" not in data["linkedin"] and "評級" not in data["linkedin"]
+
+
+def test_adjust_does_not_add_a_block_the_user_removed(client, services, monkeypatch):
+    from app.schemas import Adjustment
+
+    post = _post_citing(client, services, "zh")
+    monkeypatch.setattr(services.ai, "adjust", lambda body, language="zh": Adjustment(reply="ok", threads="新版本。"))
+    body = {"instruction": "縮短", "current": {"threads": "我自己刪掉了連結。"}}
+    assert client.post(f"/api/posts/{post['id']}/adjust", json=body).json()["threads"] == "新版本。"

@@ -33,7 +33,8 @@ REWRITE_HINTS = {
 
 
 # Per-language rules filled into prompts B (copy), D (card text) and E (微調).
-# Threads allows 500 characters and counts emoji by bytes, so every version keeps a buffer.
+# Threads allows 500 characters and counts emoji by bytes, so every version keeps a buffer, and the
+# Newsio end block (generation.source_block, ~100 characters; ~150 for "both") must still fit after it.
 LANGUAGE_RULES: dict[str, dict[str, str]] = {
     "zh": {
         "copy": "繁體中文，台灣用語",
@@ -49,7 +50,7 @@ LANGUAGE_RULES: dict[str, dict[str, str]] = {
     },
     "en": {
         "copy": "全部用英文撰寫（自然、道地的英文，不是逐字翻譯）；即使發文目標、方向或參考資料是中文，輸出也只能是英文",
-        "threads": "450 個字元（characters）以內，不加 hashtag",
+        "threads": "360 個字元（characters）以內，不加 hashtag",
         "instagram": "80～180 個英文單字，文末加 3～5 個英文 hashtag",
         "linkedin": "全文 200～450 個英文單字，文末加 3 個英文專業 hashtag（例如 #AI #TechTrends）",
         "card": "全部用英文；公司或產品名稱保留原文",
@@ -57,12 +58,12 @@ LANGUAGE_RULES: dict[str, dict[str, str]] = {
         "highlight": "2～5 個英文單字、26 個字元以內，例如「3 Chances for Startups」",
         "description": "5～10 個英文單字、55 個字元以內",
         "adjust": "文案維持英文（使用者用中文下指令也一樣）",
-        "threads_limit": "450 個字元",
+        "threads_limit": "360 個字元",
     },
     "both": {
         "copy": "中英雙語：每個平台版本都先寫繁體中文（台灣用語），空一行後寫意思相同的英文版本"
         "（自然的英文，不是逐字翻譯）；hashtag 只放在全文最後",
-        "threads": "中文 150 字以內＋英文 220 個字元以內，總長不超過 450 個字元，不加 hashtag",
+        "threads": "中文 110 字以內＋英文 160 個字元以內，總長不超過 300 個字元，不加 hashtag",
         "instagram": "中文 100～180 字＋英文 60～120 個單字，全文最後加 4～6 個中英混合 hashtag",
         "linkedin": "中文 300～600 字＋英文 150～300 個單字，全文最後加 3～4 個專業 hashtag",
         "card": "headline 與 highlight 用繁體中文，description 用英文",
@@ -70,7 +71,7 @@ LANGUAGE_RULES: dict[str, dict[str, str]] = {
         "highlight": "繁體中文 6～12 個字，例如「新創的三個機會」",
         "description": "英文 5～10 個單字、55 個字元以內（是主標題的英文說明）",
         "adjust": "維持中英雙語：中文在前、英文在後，兩邊意思一致；改動一邊時另一邊也要同步改",
-        "threads_limit": "450 個字元",
+        "threads_limit": "300 個字元",
     },
 }
 
@@ -350,6 +351,56 @@ class RapAI:
             return None
         lines = [line.strip().strip('"') for line in text.strip().splitlines() if line.strip()]
         return lines[0][:400] if lines else None
+
+
+# ---------------------------------------------------------------- Amazon Bedrock
+class BedrockAI(RapAI):
+    """Same prompts and parsing as RapAI, but the text comes from Amazon Bedrock's Converse API.
+
+    Used on AWS: the RAP gateway answers every request from AWS (non-Taiwan) addresses with a bare
+    `404 Not Found`, so the Lambda deployment cannot reach it. Credentials come from the Lambda
+    role (bedrock:InvokeModel / InvokeModelWithResponseStream); no API key is needed.
+    """
+
+    def __init__(self, model: str, region: str | None = None, timeout_seconds: int = 90, client=None) -> None:
+        super().__init__("", "", model, timeout_seconds)
+        self.region = region or None
+        self._client = client
+
+    @property
+    def client(self):
+        if self._client is None:
+            import boto3  # bundled with the Lambda Python runtime
+            from botocore.config import Config
+
+            self._client = boto3.client(
+                "bedrock-runtime",
+                region_name=self.region,
+                config=Config(read_timeout=self.timeout, connect_timeout=10, retries={"max_attempts": 2}),
+            )
+        return self._client
+
+    def _chat(self, prompt: str, temperature: float = 0.7, on_text: OnText | None = None) -> str:
+        request = {
+            "modelId": self.model,
+            "messages": [{"role": "user", "content": [{"text": prompt}]}],
+            "inferenceConfig": {"temperature": temperature, "maxTokens": 4096},
+        }
+        try:
+            if on_text is None:
+                resp = self.client.converse(**request)
+                return "".join(part.get("text", "") for part in resp["output"]["message"]["content"])
+            parts: list[str] = []
+            for event in self.client.converse_stream(**request)["stream"]:
+                delta = event.get("contentBlockDelta", {}).get("delta", {}).get("text")
+                if delta:
+                    parts.append(delta)
+                    on_text("".join(parts))
+            return "".join(parts)
+        except AIError:
+            raise
+        except Exception as exc:  # botocore ClientError / connection errors
+            raise AIError(f"LLM 呼叫失敗（Bedrock）：{str(exc)[:300]}") from exc
 
 
 # ---------------------------------------------------------------- Mock

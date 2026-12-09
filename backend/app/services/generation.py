@@ -87,6 +87,22 @@ def display_url(url: str) -> str:
     return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
 
 
+_NEWSIO_PAGE = re.compile(r"^(https?://(?:www\.)?newsio\.io/)(?:zh-TW|en)/n/", re.I)
+
+
+def link_for(reference: Reference, language: str = "zh") -> str:
+    """The article page in the post's language: English posts link Newsio's /en/ page."""
+    if language == "en":
+        return _NEWSIO_PAGE.sub(r"\1en/n/", reference.url)
+    return reference.url
+
+
+def cites(text: str, reference: Reference) -> bool:
+    """Whether the text already carries the article address (any language version of the page)."""
+    urls = {reference.url, link_for(reference, "en"), _NEWSIO_PAGE.sub(r"\1zh-TW/n/", reference.url)}
+    return any(u in text or display_url(u) in text for u in urls)
+
+
 def impact_line(reference: Reference, language: str = "zh") -> str | None:
     level = reference.impact_level
     if not level:
@@ -97,7 +113,7 @@ def impact_line(reference: Reference, language: str = "zh") -> str | None:
 
 
 def detail_line(reference: Reference, language: str = "zh") -> str:
-    return f"{DETAIL_HEAD.get(language, DETAIL_HEAD['zh'])}{display_url(reference.url)}"
+    return f"{DETAIL_HEAD.get(language, DETAIL_HEAD['zh'])}{display_url(link_for(reference, language))}"
 
 
 def source_block(reference: Reference, language: str = "zh", link: bool = True, impact: bool = True) -> str:
@@ -127,21 +143,86 @@ def scrub_citations(text: str | None) -> str | None:
 
 def with_source(text: str, reference: Reference | None, limit: int | None = None, language: str = "zh", link: bool = True) -> str:
     """Append the end block (once) so readers can check the story. When it does not fit `limit`,
-    the impact line is dropped first; if it still does not fit, the text is kept as is."""
+    the impact line is dropped first; if the link alone still does not fit, the body is shortened
+    (Newsio's terms: a post using its story must link it)."""
     text = scrub_citations(text)
     if not reference or not text:
         return text
-    if reference.url in text or display_url(reference.url) in text:
+    if cites(text, reference):
         return text
     body, tags = split_hashtags(text.rstrip())
+
+    def joined(body: str, block: str) -> str:
+        return f"{body}\n\n{block}" + (f"\n\n{tags}" if tags else "")
+
+    block = ""
     for impact in (True, False):
         block = source_block(reference, language, link, impact)
         if not block:
             continue
-        out = f"{body}\n\n{block}" + (f"\n\n{tags}" if tags else "")
+        out = joined(body, block)
         if limit is None or len(out) <= limit:
             return out
-    return text
+    if not block:
+        return text
+    room = limit - (len(joined("", block)))
+    short = shorten(body, room)
+    return joined(short, block) if short else text
+
+
+_SENTENCE_END = re.compile(r"[。！？!?…]|\.(?=\s)|\n")
+
+
+def shorten(body: str, room: int) -> str:
+    """The longest start of `body` within `room` characters, cut after a sentence where possible."""
+    if room <= 0:
+        return ""
+    if len(body) <= room:
+        return body
+    head = body[: room - 1]
+    ends = [m.end() for m in _SENTENCE_END.finditer(head)]
+    if ends and ends[-1] >= room // 2:
+        return head[: ends[-1]].rstrip()
+    return head.rstrip() + "…"
+
+
+_BLOCK_HEADS = (*IMPACT_LINE.values(), *DETAIL_HEAD.values())
+_BLOCK_STARTS = tuple(h.split("{", 1)[0] for h in _BLOCK_HEADS)
+
+
+def _block_line(line: str) -> bool:
+    return line.startswith(_BLOCK_STARTS) and "newsio" in line.lower()
+
+
+def strip_source_block(text: str | None) -> str | None:
+    """The text without the end block (「—」 then the Newsio rating / 詳情可見 lines, in any
+    language), keeping the hashtags that follow it. Used when a model rewrote a caption."""
+    if not text:
+        return text
+    lines = text.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == SOURCE_DIVIDER and i + 1 < len(lines) and _block_line(lines[i + 1]):
+            i += 1
+            while i < len(lines) and _block_line(lines[i]):
+                i += 1
+            continue
+        if _block_line(lines[i]):  # a block line the model kept without its divider
+            i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def reattach_source(new: str, current: str, reference: Reference | None, limit: int | None, language: str) -> str:
+    """AI 微調 rewrites whole captions and the model may drop or reword the end block: put the
+    standard block back (in the post's language) when the caption had one before."""
+    new = scrub_citations(new)
+    if not reference or not new or not cites(current or "", reference):
+        return new
+    return with_source(strip_source_block(new), reference, limit, language)
 
 
 _TAG_LINE = re.compile(r"^\s*(#[^\s#]+\s*)+$")

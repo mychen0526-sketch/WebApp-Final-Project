@@ -27,7 +27,7 @@ copy .env.example .env          # 預設：記憶體資料庫、模擬 AI、模�
 
 ## 接上真的服務
 
-1. **Supabase**：建立專案，在 SQL Editor 依序執行 `supabase/migrations/0001_init.sql`（建 6 張表、RLS、`post-images` bucket）、`0002_templates.sql`（圖片模板）、`0003_versions.sql`、`0004_linkedin_references.sql`（LinkedIn 與新聞圖片）、`0005_publish_reliability.sql`（發布失敗原因、授權失效標記、預設發布平台）。**0005 必須在部署這版後端之前執行**，否則寫入 `error_code`／`auth_error` 會失敗。把 Project URL 和 service role key 填進 `.env` 的 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`。專案若仍用舊版 HS256 JWT secret，再填 `SUPABASE_JWT_SECRET`；新專案走 JWKS，不必填。
+1. **Supabase**：建立專案，在 SQL Editor 依序執行 `supabase/migrations/0001_init.sql`（建 6 張表、RLS、`post-images` bucket）、`0002_templates.sql`（圖片模板）、`0003_versions.sql`、`0004_linkedin_references.sql`（LinkedIn 與新聞圖片）、`0005_publish_reliability.sql`（發布失敗原因、授權失效標記、預設發布平台）、`0006_generation_progress.sql`（生成步驟跨實例顯示，AWS Lambda 需要；沒執行也能運作，只是看不到步驟）。**0005 必須在部署這版後端之前執行**，否則寫入 `error_code`／`auth_error` 會失敗。把 Project URL 和 service role key 填進 `.env` 的 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`。專案若仍用舊版 HS256 JWT secret，再填 `SUPABASE_JWT_SECRET`；新專案走 JWKS，不必填。
 2. **文字（TAIWAN AI RAP）**：在 https://portal.genai.nchc.org.tw 建立 API Key，填 `RAP_API_KEY`。`RAP_BASE_URL` 預設 `https://portal.genai.nchc.org.tw/api/v1`，模型用 `RAP_TEXT_MODEL` 換（可用的 ID 查 `GET {RAP_BASE_URL}/models`）。沒填金鑰就用模擬文案。
 3. **圖卡底圖（fal.ai）**：填 `FAL_API_KEY`。底圖不含文字，文字由前端疊上，所以用最便宜的 FLUX.1 [schnell] 就夠。FLUX 只懂英文，會先請 RAP 把主題寫成一句英文畫面描述（`prompts/c_scene.txt`），再套 `prompts/c_image_flux.txt`。沒填金鑰就用漸層底圖。`/health` 的 `ai`、`image` 欄位會顯示實際使用的服務。
 4. **Threads／Instagram**：在 Meta 開發者後台建立 App，填 `THREADS_APP_ID/SECRET`、`INSTAGRAM_APP_ID/SECRET`，並把 `.env` 裡的 redirect URI 加進 App 設定。然後設 `MOCK_PUBLISH=false`。注意：平台要從**公開網址**抓圖，所以真的發布一定要用 Supabase Storage，記憶體模式的圖片網址平台抓不到。

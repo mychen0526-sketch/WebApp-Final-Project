@@ -247,6 +247,8 @@ def regenerate(
     post = _get(services, user_id, post_id)
     require(post, "regenerate")
     changes: dict = {"status": Status.GENERATING.value, "generation_error": None}
+    if services.repo.supports_generation_progress():
+        changes["generation_progress"] = None  # the previous run's steps must not show
     if body.selected:
         changes["selected_prompt"] = body.selected.model_dump()
     choice = _design_from(services, user_id, post, body)
@@ -287,6 +289,7 @@ async def stream(post_id: str, user_id: str = Depends(get_current_user), service
 
     async def events():
         last = -1
+        last_saved = None
         started = time.monotonic()
         tick = 0
         while time.monotonic() - started < STREAM_LIMIT_SECONDS:
@@ -295,13 +298,19 @@ async def stream(post_id: str, user_id: str = Depends(get_current_user), service
                 last = item.version
                 yield _sse("progress", {"stage": item.stage, "threads": item.threads})
             settled = item is not None and (item.done or item.cancelled)
-            # no live entry (another worker / restart): fall back to checking the database every ~2 s
-            if settled or tick % 13 == 0:
+            # No live entry here (on AWS Lambda the job runs in another instance; or another worker /
+            # a restart): read the status and the saved progress from the database every ~1 s.
+            # With a live entry the database is only checked every ~2 s, for the final status.
+            if settled or tick % (13 if item else 6) == 0:
                 post = await run_in_threadpool(services.repo.get_post, user_id, post_id)
                 if not post or post["status"] != Status.GENERATING:
                     detail = await run_in_threadpool(_detail, services, post) if post else None
                     yield _sse("done", {"post": detail})
                     return
+                saved = post.get("generation_progress")
+                if item is None and isinstance(saved, dict) and saved != last_saved:
+                    last_saved = saved
+                    yield _sse("progress", {"stage": saved.get("stage") or "copy", "threads": saved.get("threads") or ""})
             if tick % 100 == 99:
                 yield ": ping\n\n"  # keep proxies from closing an idle connection
             tick += 1

@@ -61,6 +61,9 @@ class MemoryRepo:
             ]
         return sorted(rows, key=lambda p: p["updated_at"], reverse=True)
 
+    def supports_generation_progress(self) -> bool:
+        return True
+
     def update_post(self, user_id, post_id, changes, expected=None):
         with self._lock:
             post = self.posts.get(post_id)

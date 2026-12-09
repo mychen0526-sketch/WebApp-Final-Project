@@ -17,7 +17,7 @@ EventBridge Scheduler（每分鐘 tick、每小時續期 token）  ├─► Sup
 2. 安裝 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) 和 [SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html)，**不需要 Docker**。
 3. **區域選跟 Supabase 專案一樣或最近的**（例如 Supabase 在東京就用 `ap-northeast-1`）。每一次請求都會打到 Supabase，距離比 AWS 區域本身的價差更重要。
 4. **先設預算警示**：Billing → Budgets → Create budget → 選 *Zero spend budget* 或月預算 5 USD，填自己的 email。
-5. 在 Supabase SQL Editor 依序執行 `backend/supabase/migrations/0001` 到 `0005`。
+5. 在 Supabase SQL Editor 依序執行 `backend/supabase/migrations/0001` 到 `0006`。
 
 以下指令都在專案根目錄，用 PowerShell 執行。
 
@@ -129,7 +129,7 @@ Vite 產出的 js 和 css 檔名帶有 hash，可以長期快取。只有 `index
 - **AI 文案改用 Amazon Bedrock**：TAIWAN AI RAP 的閘道只接受台灣的連線，從 AWS 發出的請求一律回 `404 Not Found`。所以 `.env.production` 設定 `TEXT_BACKEND=bedrock`，模型是 `BEDROCK_TEXT_MODEL`（預設 `global.amazon.nova-2-lite-v1:0`），用 Lambda 角色的權限呼叫，不需要金鑰。本機開發不設 `TEXT_BACKEND`，就照樣用 RAP。
 - **背景工作**：生成和發布不會在同一個請求的背景執行，因為回應送出後 Lambda 就凍結了。改成用 `InvocationType=Event` 呼叫自己，事件用 `APP_SECRET` 簽章，見 `backend/app/jobs.py`。非同步重試設為 0，避免同一則貼文被發兩次。
 - **排程**：`SCHEDULER_ENABLED=false`。改由 EventBridge 每分鐘送 `tick`（到點發布、清理卡住的生成和發布），每小時送 `refresh_tokens`。到點發布最多延遲約 1 分鐘。
-- **生成串流**：生成在另一個 Lambda 實例執行，SSE 讀不到它記憶體裡的進度，所以**文案不會逐字出現**。串流每 2 秒查一次資料庫，完成後直接顯示結果。「停止」仍然有效：狀態會立刻改變，背景那次生成的結果會被丟棄。
+- **生成串流**：生成在另一個 Lambda 實例執行，SSE 讀不到它記憶體裡的進度。所以生成工作會把進度（寫文案 → 圖卡文字 → 產生底圖 → 完成，加上寫到一半的 Threads 文案，最多每 1.5 秒一次）寫進 `posts.generation_progress`（migration 0006），串流每秒讀一次資料庫轉給瀏覽器，四個步驟會依序亮起。還沒執行 0006 時生成照常運作，只是看不到步驟、完成後直接顯示結果。「停止」會在下一次寫入進度時讓背景那次生成停下，結果不會寫入。
 
 ## 每月成本估算（小流量）
 

@@ -5,14 +5,38 @@ Conditional updates (`.in_("status", expected)`) run as a single UPDATE ... WHER
 which Postgres applies atomically per row.
 """
 import json
+import logging
+import time
 from collections.abc import Iterable
 
 from supabase import Client
+
+log = logging.getLogger(__name__)
+# A missing posts.generation_progress column (migration 0006 not run yet) is checked again after this
+PROGRESS_RECHECK_SECONDS = 300
 
 
 class SupabaseRepo:
     def __init__(self, client: Client) -> None:
         self.db = client
+        self._progress_column: bool | None = None
+        self._progress_checked = 0.0
+
+    def supports_generation_progress(self) -> bool:
+        """Whether posts.generation_progress exists (migration 0006). Until it does, generation
+        runs as before, only without live steps on Lambda."""
+        now = time.monotonic()
+        if self._progress_column is None or (
+            not self._progress_column and now - self._progress_checked > PROGRESS_RECHECK_SECONDS
+        ):
+            try:
+                self.db.table("posts").select("generation_progress").limit(1).execute()
+                self._progress_column = True
+            except Exception as exc:  # noqa: BLE001 - PostgREST: column does not exist
+                log.warning("posts.generation_progress unavailable (run migration 0006): %s", exc)
+                self._progress_column = False
+            self._progress_checked = now
+        return self._progress_column
 
     # ---------- posts ----------
     def create_post(self, data: dict) -> dict:

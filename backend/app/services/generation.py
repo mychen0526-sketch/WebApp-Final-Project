@@ -19,6 +19,7 @@ LinkedIn / Threads copy. If the picture cannot be used, the card falls back to a
 """
 import logging
 import re
+import time
 import uuid
 
 from ..schemas import Candidate, Reference
@@ -31,6 +32,8 @@ from .storage import image_path
 
 log = logging.getLogger(__name__)
 MAX_VERSIONS = 10
+# While the copy streams in, its progress is written to the database at most this often
+PROGRESS_WRITE_SECONDS = 1.5
 THREADS_MAX_CHARS = 500
 INSTAGRAM_MAX_CHARS = 2200  # same as routers/posts.py
 
@@ -339,11 +342,34 @@ def run_generation(
         hub.finish(post_id, token)
         return
 
+    # Progress also goes to posts.generation_progress, so a stream served by another instance (AWS
+    # Lambda runs this job apart from the browser's SSE request) can show the steps as they happen.
+    persist = repo.supports_generation_progress()
+    live = {"stage": "copy", "threads": ""}
+    last_write = [0.0]
+
+    def save_progress() -> None:
+        if not persist:
+            return
+        last_write[0] = time.monotonic()
+        try:
+            row = repo.update_post(user_id, post_id, {"generation_progress": dict(live)}, expected={Status.GENERATING})
+        except Exception as exc:  # noqa: BLE001 - progress is a nicety; the generation goes on
+            log.warning("could not save generation progress for post %s: %s", post_id, exc)
+            return
+        if row is None:  # 「停止」 on another instance moved the post out of generating
+            raise Cancelled()
+
     def step(stage: str) -> None:
         hub.update(post_id, token, stage=stage)
+        live["stage"] = stage
+        save_progress()
 
     def on_text(raw: str) -> None:
-        hub.update(post_id, token, threads=partial_field(raw, "threads"))
+        live["threads"] = partial_field(raw, "threads")
+        hub.update(post_id, token, threads=live["threads"])
+        if time.monotonic() - last_write[0] >= PROGRESS_WRITE_SECONDS:
+            save_progress()
 
     try:
         candidate = Candidate.model_validate(post["selected_prompt"])
@@ -359,6 +385,7 @@ def run_generation(
             reference=reference, language=language,
         )
         hub.update(post_id, token, threads=captions.threads)
+        live["threads"] = captions.threads
         step("card")
         texts = [t.model_dump() for t in ai.card_texts(candidate, layout, scheme, language)]
         step("image")
@@ -377,6 +404,8 @@ def run_generation(
             "canvas_json": build_canvas(design_choice, url, texts, picture),
             "generation_error": None,
         }
+        if persist:
+            changes["generation_progress"] = None
         versions = list(post.get("versions") or [])
         if manual := manual_edit_version(post, versions):
             versions.append(manual)  # keep the user's hand-edited copy; a rewrite must not lose it
@@ -390,7 +419,11 @@ def run_generation(
         repo.update_post(
             user_id,
             post_id,
-            {"status": Status.GENERATION_FAILED.value, "generation_error": str(exc)[:500]},
+            {
+                "status": Status.GENERATION_FAILED.value,
+                "generation_error": str(exc)[:500],
+                **({"generation_progress": None} if persist else {}),
+            },
             expected={Status.GENERATING},
         )
     finally:

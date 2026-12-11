@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { useStudio } from '../context.js'
-import { STYLES, TONES } from '../studio.js'
+import { EDITORIAL_STYLE, LANGUAGES, logoTemplate, STYLES, TONES } from '../studio.js'
 
 export function TemplatesPage() {
-  const { state, patch, applyTemplate, addTemplate, removeTemplate, pickTemplate, saveBrand, saveDefaultTone } = useStudio()
+  const { state, patch, applyTemplate, addTemplate, removeTemplate, pickTemplate, saveBrand, saveDefaultTone, saveDefaultLanguage } = useStudio()
   const [name, setName] = useState('')
   const fileRef = useRef(null)
 
@@ -18,7 +18,7 @@ export function TemplatesPage() {
     <div className="stack">
       <article className="card">
         <h3>品牌設定</h3>
-        <p className="sub">名稱會出現在圖卡角落；預設語氣會存到後端，下次登入沿用。</p>
+        <p className="sub">名稱會出現在圖卡角落；預設語氣、語言和下面套用的版型都會存到後端，下次登入沿用。</p>
         <div className="row">
           <label className="field" style={{ flex: 1 }}>
             品牌名稱
@@ -28,6 +28,12 @@ export function TemplatesPage() {
             預設語氣
             <select value={state.tone} onChange={(event) => saveDefaultTone(event.target.value)}>
               {[...new Set([state.tone, ...TONES])].map((item) => <option key={item}>{item}</option>)}
+            </select>
+          </label>
+          <label className="field" style={{ width: 180 }}>
+            預設語言
+            <select value={state.language} onChange={(event) => saveDefaultLanguage(event.target.value)}>
+              {LANGUAGES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
         </div>
@@ -65,14 +71,29 @@ export function TemplatesPage() {
       </article>
 
       <div className="grid-4">
-        {STYLES.map((item, index) => (
-          <article className="surface" key={item[2]}>
-            <div style={{ height: 120, borderRadius: 10, background: `linear-gradient(145deg, ${item[0]}, ${item[1]})` }} />
-            <h3 style={{ marginTop: 12 }}>{item[2]}</h3>
-            <p className="sub">套用為圖卡底色</p>
-            <button className="btn soft" onClick={() => applyTemplate(index, state.tone)}>套用到工作台</button>
-          </article>
-        ))}
+        {STYLES.map((item, index) => {
+          const editorial = index === EDITORIAL_STYLE
+          return (
+            <article className="surface" key={item[2]} style={state.style === index ? { boxShadow: '0 0 0 2px var(--accent)' } : undefined}>
+              {editorial ? (
+                <div className="editorial-swatch" aria-hidden="true">
+                  <span className="k">AGENT CREDENTIALS</span>
+                  <b>Login expired. Now what?</b>
+                  <i />
+                </div>
+              ) : (
+                <div style={{ height: 120, borderRadius: 10, background: `linear-gradient(145deg, ${item[0]}, ${item[1]})` }} />
+              )}
+              <h3 style={{ marginTop: 12 }}>{item[2]}</h3>
+              <p className="sub">
+                {editorial
+                  ? `@belld.ai 的 IG 版型：4:5 直式、壓暗的真實照片、橘色小標與底線。${logoTemplate(state) ? '底部用你上傳的 logo。' : '上傳名稱含「logo」的透明 PNG，底部就會換成 logo。'}`
+                  : '套用為圖卡底色'}
+              </p>
+              <button className="btn soft" onClick={() => applyTemplate(index, state.tone)}>{state.style === index ? '使用中' : '套用到工作台'}</button>
+            </article>
+          )
+        })}
       </div>
     </div>
   )

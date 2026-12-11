@@ -35,7 +35,30 @@ export const STYLES = [
   ['#2c4a3e', '#7fa08f', '松綠'],
   ['#4a3428', '#b08968', '焦糖'],
   ['#3a2f2a', '#c4a484', '暖砂'],
+  // the @belld.ai Instagram look: 4:5 card, darkened photo, orange kicker / bar (lib/editorialCard.js)
+  ['#141414', '#F26B21', 'BellD 編輯風'],
 ]
+
+/** Index of BellD 編輯風 in STYLES; same as backend design.EDITORIAL_STYLE. */
+export const EDITORIAL_STYLE = 4
+
+export function isEditorial(state) {
+  return state.style === EDITORIAL_STYLE
+}
+
+// 品牌版型: an uploaded template named 「logo」 is the brand mark drawn at the bottom of editorial cards.
+export function logoTemplate(state) {
+  return state.templates.find((item) => /logo/i.test(item.name || '')) || null
+}
+
+// @handle in the card footer: the connected Threads (then Instagram) account, else none.
+export function brandHandle(state) {
+  for (const platform of ['threads', 'instagram']) {
+    const account = (state.accounts || []).find((item) => item.platform === platform && item.connected && item.username)
+    if (account) return `@${account.username}`
+  }
+  return ''
+}
 
 export const DEFAULT_LAYOUT = {
   image: { x: 50, y: 30 },
@@ -159,10 +182,44 @@ export function cardBackground(state) {
   return templateUrl(state) || state.background || null
 }
 
+// What the BellD 編輯風 renderer needs (see lib/editorialCard.js for where each line goes).
+export function editorialCard(state, cta) {
+  return {
+    kicker: state.subtitle || '',
+    title: state.title || '',
+    description: state.description || '',
+    cta,
+    credit: cardCredit(state),
+    background: cardBackground(state),
+    logo: logoTemplate(state)?.url || null,
+    brand: state.company || '',
+    handle: brandHandle(state),
+    font: state.font,
+  }
+}
+
 // Credit line on the card: only when the picture behind the text is a news photo (not a template).
 export function cardCredit(state) {
   return !state.templateId && state.background ? state.credit : null
 }
+
+// An AI picture / news photo hides the palette gradient, so the palette tints the text side instead
+// (templates are the brand's own design and stay as they are).
+export function cardTinted(state) {
+  return !state.templateId && Boolean(state.background)
+}
+
+// '#1f2a37' → 'rgba(31, 42, 55, 0.8)'
+export function hexAlpha(hex, alpha) {
+  const value = Number.parseInt(String(hex).replace('#', ''), 16)
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`
+}
+
+// Palette scrim on the text side of a picture card: [offset 0..1 from that edge, colour index, alpha].
+export const SCRIM_STOPS = [[0, 0, 0.82], [0.35, 0, 0.5], [0.55, 1, 0.22], [0.75, 1, 0]]
+
+export const FONT_MIN = 24
+export const FONT_MAX = 44
 
 export function pageTitle(page) {
   return MENU.find(([id]) => id === page)?.[1] || ''

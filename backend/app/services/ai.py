@@ -33,7 +33,8 @@ REWRITE_HINTS = {
 
 
 # Per-language rules filled into prompts B (copy), D (card text) and E (微調).
-# Threads allows 500 characters and counts emoji by bytes, so every version keeps a buffer.
+# Threads allows 500 characters and counts emoji by bytes, so every version keeps a buffer, and the
+# Newsio end block (generation.source_block, ~100 characters; ~150 for "both") must still fit after it.
 LANGUAGE_RULES: dict[str, dict[str, str]] = {
     "zh": {
         "copy": "繁體中文，台灣用語",
@@ -49,7 +50,7 @@ LANGUAGE_RULES: dict[str, dict[str, str]] = {
     },
     "en": {
         "copy": "全部用英文撰寫（自然、道地的英文，不是逐字翻譯）；即使發文目標、方向或參考資料是中文，輸出也只能是英文",
-        "threads": "450 個字元（characters）以內，不加 hashtag",
+        "threads": "360 個字元（characters）以內，不加 hashtag",
         "instagram": "80～180 個英文單字，文末加 3～5 個英文 hashtag",
         "linkedin": "全文 200～450 個英文單字，文末加 3 個英文專業 hashtag（例如 #AI #TechTrends）",
         "card": "全部用英文；公司或產品名稱保留原文",
@@ -57,12 +58,12 @@ LANGUAGE_RULES: dict[str, dict[str, str]] = {
         "highlight": "2～5 個英文單字、26 個字元以內，例如「3 Chances for Startups」",
         "description": "5～10 個英文單字、55 個字元以內",
         "adjust": "文案維持英文（使用者用中文下指令也一樣）",
-        "threads_limit": "450 個字元",
+        "threads_limit": "360 個字元",
     },
     "both": {
         "copy": "中英雙語：每個平台版本都先寫繁體中文（台灣用語），空一行後寫意思相同的英文版本"
         "（自然的英文，不是逐字翻譯）；hashtag 只放在全文最後",
-        "threads": "中文 150 字以內＋英文 220 個字元以內，總長不超過 450 個字元，不加 hashtag",
+        "threads": "中文 110 字以內＋英文 160 個字元以內，總長不超過 300 個字元，不加 hashtag",
         "instagram": "中文 100～180 字＋英文 60～120 個單字，全文最後加 4～6 個中英混合 hashtag",
         "linkedin": "中文 300～600 字＋英文 150～300 個單字，全文最後加 3～4 個專業 hashtag",
         "card": "headline 與 highlight 用繁體中文，description 用英文",
@@ -70,13 +71,42 @@ LANGUAGE_RULES: dict[str, dict[str, str]] = {
         "highlight": "繁體中文 6～12 個字，例如「新創的三個機會」",
         "description": "英文 5～10 個單字、55 個字元以內（是主標題的英文說明）",
         "adjust": "維持中英雙語：中文在前、英文在後，兩邊意思一致；改動一邊時另一邊也要同步改",
-        "threads_limit": "450 個字元",
+        "threads_limit": "300 個字元",
     },
 }
 
 
 def language_rules(language: str | None) -> dict[str, str]:
     return LANGUAGE_RULES.get(language or "zh", LANGUAGE_RULES["zh"])
+
+
+# BellD 編輯風 (the @belld.ai Instagram look): highlight is the small orange KICKER label above the
+# headline, the headline is a short question or punchy statement, the description is one or two plain
+# sentences with the concrete news fact. Examples are from the account's own covers.
+EDITORIAL_RULES: dict[str, dict[str, str]] = {
+    "zh": {
+        "headline": "8～18 個字的短問句或短句，口語、直接，例如「登入過期了，然後呢？」",
+        "highlight": "左上角的小標籤：2～6 個字的主題分類，例如「代理人權限」「AI 宣稱」",
+        "description": "一到兩句具體說明（30～60 字），講清楚發生了什麼事，例如「微軟說自家的 Azure SRE Agent 繞過控管取得並儲存了憑證。」",
+    },
+    "en": {
+        "headline": "3～7 個英文單字的短問句或有力短句，48 個字元以內，例如「Login expired. Now what?」「Can an AI approve your pull request?」",
+        "highlight": "左上角的小標籤：2～4 個英文單字、全部大寫的主題分類，24 個字元以內，例如「AGENT CREDENTIALS」「AI LAUNCH CHECKS」",
+        "description": "一到兩句完整英文（14～28 個單字、150 個字元以內），講清楚具體事實，例如「Microsoft says its own Azure SRE Agent bypassed controls to obtain and store credentials.」",
+    },
+    "both": {
+        "headline": "繁體中文 8～18 個字的短問句或短句，例如「登入過期了，然後呢？」",
+        "highlight": "左上角的小標籤：2～4 個英文單字、全部大寫，例如「AGENT CREDENTIALS」",
+        "description": "一到兩句英文（14～28 個單字、150 個字元以內），是主標題的具體英文說明",
+    },
+}
+
+
+def card_rules(language: str | None, scheme: design.ColorScheme) -> dict[str, str]:
+    rules = language_rules(language)
+    if design.is_editorial(scheme):
+        rules = {**rules, **EDITORIAL_RULES.get(language or "zh", EDITORIAL_RULES["zh"])}
+    return rules
 
 
 class AIError(RuntimeError):
@@ -132,7 +162,7 @@ def prompt_candidates(goal: str, tone: str | None) -> str:
 def reference_text(reference: Reference | None) -> str:
     if not reference:
         return "（無，只用發文目標裡的資訊）"
-    lines = [f"標題：{reference.title}", f"出處：{reference.source or '未知媒體'}"]
+    lines = [f"標題：{reference.title}"]  # no outlet name: the copy must not say "根據…報導"
     if reference.published:
         lines.append(f"日期：{reference.published}")
     if reference.summary:
@@ -163,7 +193,7 @@ def prompt_captions(goal, tone, audience, candidate, mode, reference: Reference 
 def prompt_adjust(body: AdjustIn, language: str = "zh") -> str:
     rules = language_rules(language)
     current = body.current
-    palettes = "、".join(f"{i} 號 {name}" for i, name in enumerate(current.palettes)) or "0～3 號"
+    palettes = "、".join(f"{i} 號 {name}" for i, name in enumerate(current.palettes)) or "0～4 號"
     history = "\n".join(f"{'使用者' if t.role == 'user' else '助理'}：{t.text}" for t in body.history[-8:]) or "（無）"
     return render(
         "e_adjust.txt",
@@ -185,7 +215,7 @@ def prompt_adjust(body: AdjustIn, language: str = "zh") -> str:
 
 
 def prompt_card_texts(candidate, layout, scheme, language="zh") -> str:
-    rules = language_rules(language)
+    rules = card_rules(language, scheme)
     return render(
         "d_layout.txt",
         {
@@ -352,6 +382,56 @@ class RapAI:
         return lines[0][:400] if lines else None
 
 
+# ---------------------------------------------------------------- Amazon Bedrock
+class BedrockAI(RapAI):
+    """Same prompts and parsing as RapAI, but the text comes from Amazon Bedrock's Converse API.
+
+    Used on AWS: the RAP gateway answers every request from AWS (non-Taiwan) addresses with a bare
+    `404 Not Found`, so the Lambda deployment cannot reach it. Credentials come from the Lambda
+    role (bedrock:InvokeModel / InvokeModelWithResponseStream); no API key is needed.
+    """
+
+    def __init__(self, model: str, region: str | None = None, timeout_seconds: int = 90, client=None) -> None:
+        super().__init__("", "", model, timeout_seconds)
+        self.region = region or None
+        self._client = client
+
+    @property
+    def client(self):
+        if self._client is None:
+            import boto3  # bundled with the Lambda Python runtime
+            from botocore.config import Config
+
+            self._client = boto3.client(
+                "bedrock-runtime",
+                region_name=self.region,
+                config=Config(read_timeout=self.timeout, connect_timeout=10, retries={"max_attempts": 2}),
+            )
+        return self._client
+
+    def _chat(self, prompt: str, temperature: float = 0.7, on_text: OnText | None = None) -> str:
+        request = {
+            "modelId": self.model,
+            "messages": [{"role": "user", "content": [{"text": prompt}]}],
+            "inferenceConfig": {"temperature": temperature, "maxTokens": 4096},
+        }
+        try:
+            if on_text is None:
+                resp = self.client.converse(**request)
+                return "".join(part.get("text", "") for part in resp["output"]["message"]["content"])
+            parts: list[str] = []
+            for event in self.client.converse_stream(**request)["stream"]:
+                delta = event.get("contentBlockDelta", {}).get("delta", {}).get("text")
+                if delta:
+                    parts.append(delta)
+                    on_text("".join(parts))
+            return "".join(parts)
+        except AIError:
+            raise
+        except Exception as exc:  # botocore ClientError / connection errors
+            raise AIError(f"LLM 呼叫失敗（Bedrock）：{str(exc)[:300]}") from exc
+
+
 # ---------------------------------------------------------------- Mock
 class MockAI:
     """Deterministic output so the full flow works without an API key."""
@@ -400,7 +480,7 @@ class MockAI:
             [f"Quick take: {candidate.title}", "", "Here is why it matters for teams building with AI.", "", "What do you think? 👇"]
         )
         instagram = threads + "\n\n#AI #TechTrends #Startups"
-        cited = f'According to {reference.source or "the report"} ("{reference.title}"), ' if reference else ""
+        cited = f'On "{reference.title}": ' if reference else ""
         linkedin = "\n\n".join(
             [
                 f"Quick take: {candidate.title}",
@@ -423,7 +503,7 @@ class MockAI:
             lines = [candidate.angle + "？", "", candidate.hook, "", "想聽聽你的看法 💬"]
         threads = "\n".join(lines)
         instagram = threads + "\n\n#AI #科技趨勢 #新創 #產品開發"
-        cited = f"根據{reference.source or '報導'}「{reference.title}」，" if reference else ""
+        cited = f"關於「{reference.title}」：" if reference else ""
         linkedin = "\n\n".join(
             [
                 candidate.hook,
@@ -458,11 +538,17 @@ class MockAI:
             out["style"] = (current.style + 1) % 4
             done.append("換了配色")
         if "大" in text and "字" in text:
-            out["font"] = min(44, current.font + 4)
-            done.append("標題字放大")
+            if current.font >= 44:
+                done.append("標題字級已經是最大（44），沒有再放大")
+            else:
+                out["font"] = min(44, current.font + 4)
+                done.append("標題字放大")
         elif "小" in text and "字" in text:
-            out["font"] = max(24, current.font - 4)
-            done.append("標題字縮小")
+            if current.font <= 24:
+                done.append("標題字級已經是最小（24），沒有再縮小")
+            else:
+                out["font"] = max(24, current.font - 4)
+                done.append("標題字縮小")
         if not done:
             return Adjustment(reply="示範模式只認得：標題改問句、改短、LinkedIn 改正式、換顏色、字放大／縮小。")
         return Adjustment(reply="已" + "、".join(done) + "。", **out)

@@ -1,9 +1,13 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { AdjustChat } from '../components/AdjustChat.jsx'
+import { CaptionText } from '../components/CaptionText.jsx'
 import { DragCanvas } from '../components/DragCanvas.jsx'
+import { EditorialCanvas } from '../components/EditorialCanvas.jsx'
+import { editorialCta } from '../lib/editorialCard.js'
 import { useStudio } from '../context.js'
 import { defaultScheduleInput, isRealPlatform, PLATFORM_NAME, REAL_PLATFORM_LIST } from '../lib/posts.js'
 import { NewsCard } from './Discover.jsx'
+import { PicturePicker } from '../components/PicturePicker.jsx'
 import {
   activeDraft,
   AUDIENCES,
@@ -18,6 +22,10 @@ import {
   STAGES,
   stageEnabled,
   STYLES,
+  cardTinted,
+  EDITORIAL_STYLE,
+  editorialCard,
+  isEditorial,
   TONES,
 } from '../studio.js'
 
@@ -168,6 +176,11 @@ function ReferencePanel({ editing = false }) {
   const [query, setQuery] = useState('')
   const ref = state.reference
   const locked = Boolean(state.busy)
+  const [picking, setPicking] = useState(false)
+  const pickPicture = (picked, mode) => {
+    setPicking(false)
+    attachReference(picked, mode)
+  }
 
   if (ref) {
     return (
@@ -180,6 +193,13 @@ function ReferencePanel({ editing = false }) {
               {[ref.source, ref.published].filter(Boolean).join(' · ')}
               {' · '}<a href={ref.url} target="_blank" rel="noreferrer">原文</a>
             </div>
+            {ref.image_source || ref.image_page ? (
+              <div className="meta">
+                圖片：{ref.image_source || '圖庫'}
+                {ref.image_page ? <> · <a href={ref.image_page} target="_blank" rel="noreferrer">照片頁</a></> : null}
+                {' · '}<button className="link" type="button" disabled={locked} onClick={() => setPicking(true)}>換一張</button>
+              </div>
+            ) : null}
           </div>
           <button className="link" type="button" disabled={locked} onClick={clearReference}>移除</button>
         </div>
@@ -200,7 +220,13 @@ function ReferencePanel({ editing = false }) {
               </button>
             ))}
           </div>
-        ) : <p className="meta">這則新聞沒有圖片，只會參考內容。</p>}
+        ) : (
+          <p className="meta">
+            這則新聞沒有圖片，目前只參考內容。
+            {' '}<button className="link" type="button" disabled={locked} onClick={() => setPicking(true)}>用關鍵字找圖片</button>
+          </p>
+        )}
+        {picking ? <PicturePicker item={ref} keyword={state.research.query} onClose={() => setPicking(false)} onPick={pickPicture} /> : null}
         {state.templateId ? <p className="meta">目前套用了圖片模板，模板會優先當底圖。</p> : null}
         {editing ? <p className="meta">圖片用法改了之後，按「換一個版本」重新產生圖卡。</p> : null}
       </div>
@@ -215,7 +241,7 @@ function ReferencePanel({ editing = false }) {
   return (
     <div className="reference-panel">
       <form className="row search-row" onSubmit={submit}>
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜尋相關新聞與圖片（空白則用主題）" aria-label="搜尋新聞" />
+        <input value={query} onChange={(event) => setQuery(event.target.value.slice(0, 200))} maxLength={200} placeholder="搜尋相關新聞與圖片（空白則用主題）" aria-label="搜尋新聞" />
         <button className="btn" type="submit" disabled={state.research.loading || locked}>{state.research.loading ? '搜尋中…' : '搜尋'}</button>
       </form>
       {results.length ? (
@@ -231,6 +257,12 @@ function ReferencePanel({ editing = false }) {
 
 function Canvas({ draggable, compact = false }) {
   const { state, moveLayout } = useStudio()
+  const editorial = isEditorial(state)
+  const card = editorial ? editorialCard(state, editorialCta(state.language)) : null
+  const key = card ? JSON.stringify(card) : ''
+  // same object while nothing on the card changed, so the preview is not redrawn on every keystroke elsewhere
+  const stable = useMemo(() => card, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (editorial) return <EditorialCanvas card={stable} compact={compact} />
   const style = STYLES[state.style] || STYLES[0]
   const layout = state.layout ?? layoutPreset('top')
   return (
@@ -245,6 +277,7 @@ function Canvas({ draggable, compact = false }) {
       compact={compact}
       background={cardBackground(state)}
       credit={cardCredit(state)}
+      tint={cardTinted(state)}
       onLayout={draggable ? moveLayout : undefined}
     />
   )
@@ -267,7 +300,7 @@ function Preview({ platforms = PLATFORMS }) {
           </button>
         ))}
       </div>
-      <div className="caption">{platformCaption(state, current) || '還沒有內文'}</div>
+      <div className="caption">{platformCaption(state, current) ? <CaptionText text={platformCaption(state, current)} /> : '還沒有內文'}</div>
       <p className="meta" style={{ marginTop: 8 }}>{PLATFORM_HINT[current]}</p>
     </div>
   )
@@ -435,7 +468,7 @@ function EditStage() {
               <textarea value={state.title} onChange={(event) => patch({ title: event.target.value })} style={{ minHeight: 56 }} />
             </label>
             <label className="field" style={{ marginTop: 10 }}>
-              圖卡副標
+              {isEditorial(state) ? '左上小標（橘字，例如 AGENT CREDENTIALS）' : '圖卡副標'}
               <input value={state.subtitle} onChange={(event) => patch({ subtitle: event.target.value })} />
             </label>
             <label className="field" style={{ marginTop: 10 }}>
@@ -443,7 +476,7 @@ function EditStage() {
               <input
                 value={state.description || ''}
                 onChange={(event) => patch({ description: event.target.value })}
-                placeholder={state.language === 'both' ? '中英雙語時這裡應是英文說明' : '選填，顯示在副標下方'}
+                placeholder={state.language === 'both' ? '中英雙語時這裡應是英文說明' : isEditorial(state) ? '標題下方的一兩句說明' : '選填，顯示在副標下方'}
               />
             </label>
             <div className="tabs" style={{ marginTop: 14 }}>
@@ -510,7 +543,13 @@ function EditStage() {
                         className={index === state.style ? 'swatch on' : 'swatch'}
                         style={{ background: `linear-gradient(135deg, ${item[0]}, ${item[1]})` }}
                         title={item[2]}
-                        onClick={() => patch({ style: index, themeName: item[2], templateId: null, background: null })}
+                        onClick={() => patch({
+                          style: index,
+                          themeName: item[2],
+                          templateId: null,
+                          // BellD 編輯風 is built around the photo: keep it
+                          background: index === EDITORIAL_STYLE ? state.background : null,
+                        })}
                       />
                     ))}
                   </div>
@@ -560,7 +599,7 @@ function EditStage() {
         </section>
 
         <section className="stack edit-canvas">
-          <p className="meta canvas-hint">拖曳文字調整位置</p>
+          <p className="meta canvas-hint">{isEditorial(state) ? "BellD 編輯風：版面固定，改左邊的文字即可" : "拖曳文字調整位置"}</p>
           {state.imageNote ? <p className="notice">{state.imageNote}</p> : null}
           <Canvas draggable />
           <AdjustChat key={state.activeId} />
@@ -590,7 +629,7 @@ function ReviewStage() {
               <button key={name} type="button" className={tab === name ? 'on' : ''} onClick={() => setTab(name)}>{name}</button>
             ))}
           </div>
-          <div className="caption">{platformCaption(state, tab)}</div>
+          <div className="caption"><CaptionText text={platformCaption(state, tab)} showUrl /></div>
           <p className="meta" style={{ marginTop: 10 }}>發布到：{item?.destinations?.join('、') || '—'}</p>
           <div className={scan.detected.length ? 'notice bad' : 'notice'} style={{ marginTop: 12 }}>{scan.risks}</div>
           {cardCredit(state) ? (

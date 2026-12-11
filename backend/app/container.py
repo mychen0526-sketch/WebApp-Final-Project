@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from .config import Settings
 from .repo.base import Repo
 from .repo.memory_repo import MemoryRepo
-from .services.ai import AIService, MockAI, RapAI
+from .services.ai import AIService, BedrockAI, MockAI, RapAI
 from .services.images import FalFlux, FluxImageAI
 from .services.platforms.base import Publisher
 from .services.platforms.instagram import InstagramPublisher
@@ -12,6 +12,7 @@ from .services.platforms.linkedin import LinkedInPublisher
 from .services.platforms.mock import MockPublisher
 from .services.platforms.threads import ThreadsPublisher
 from .services.progress import ProgressHub
+from .services.pictures import build_pictures
 from .services.research import Research, build_research
 from .services.webfetch import Fetcher, SafeFetcher
 from .services.storage import MemoryStorage, Storage, SupabaseStorage
@@ -28,6 +29,8 @@ class Services:
     progress: ProgressHub = field(default_factory=ProgressHub)
     # News search (趨勢情報) and the downloader for the pictures it finds. Tests swap both.
     research: Research | None = None
+    # Keyword stock photos (Pixabay / Pexels) for posts whose article has no picture (Newsio). Tests swap it.
+    pictures: object | None = None
     fetcher: Fetcher = field(default_factory=SafeFetcher)
     # Encrypts social access tokens at rest (built from settings when not given)
     tokens: TokenCipher | None = None
@@ -39,12 +42,14 @@ class Services:
 
 
 def build_ai(settings: Settings) -> AIService:
-    """Text from TAIWAN AI RAP (or mock); card background from fal (or a gradient)."""
-    text = (
-        MockAI(stream_delay=0.04)  # slow enough to see the caption stream in local dev
-        if settings.ai_is_mock
-        else RapAI(settings.rap_api_key, settings.rap_base_url, settings.rap_text_model, settings.ai_timeout_seconds)
-    )
+    """Text from TAIWAN AI RAP, Amazon Bedrock (on AWS) or mock; card background from fal (or a gradient)."""
+    kind = settings.text_backend_name
+    if kind == "mock":
+        text = MockAI(stream_delay=0.04)  # slow enough to see the caption stream in local dev
+    elif kind == "bedrock":
+        text = BedrockAI(settings.bedrock_text_model, settings.bedrock_region, settings.ai_timeout_seconds)
+    else:
+        text = RapAI(settings.rap_api_key, settings.rap_base_url, settings.rap_text_model, settings.ai_timeout_seconds)
     if settings.image_backend == "fal":
         backend = FalFlux(
             settings.fal_api_key,
@@ -102,4 +107,5 @@ def build_services(settings: Settings) -> Services:
         ai=ai,
         publishers=publishers,
         research=build_research(settings),
+        pictures=build_pictures(settings),
     )

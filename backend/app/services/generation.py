@@ -18,6 +18,8 @@ LinkedIn / Threads copy. If the picture cannot be used, the card falls back to a
 `canvas_json.image_note` says why.
 """
 import logging
+import re
+import time
 import uuid
 
 from ..schemas import Candidate, Reference
@@ -30,14 +32,20 @@ from .storage import image_path
 
 log = logging.getLogger(__name__)
 MAX_VERSIONS = 10
+# While the copy streams in, its progress is written to the database at most this often
+PROGRESS_WRITE_SECONDS = 1.5
 THREADS_MAX_CHARS = 500
+INSTAGRAM_MAX_CHARS = 2200  # same as routers/posts.py
 
 
 def build_canvas(design_choice: dict, image_url: str, texts: list[dict], picture: dict | None = None) -> dict:
     picture = picture or {}
+    editorial = design_choice["style"] == design.EDITORIAL_STYLE
     return {
         "width": design.CANVAS_SIZE,
-        "height": design.CANVAS_SIZE,
+        # BellD 編輯風 is a 4:5 portrait card like the account's Instagram posts
+        "height": design.EDITORIAL_HEIGHT if editorial else design.CANVAS_SIZE,
+        "card": "editorial" if editorial else "classic",
         "layout": design_choice["layout"],
         "style": design_choice["style"],
         "visual_style": design_choice["visual_style"],
@@ -62,17 +70,178 @@ CREDIT_LABEL = {"zh": "圖片來源：", "en": "Photo: ", "both": "圖片來源 
 
 def credit_of(reference: Reference, language: str = "zh") -> str:
     label = CREDIT_LABEL.get(language, CREDIT_LABEL["zh"])
+    if reference.image_page or reference.image_source:  # picture from another article than the text
+        return f"{label}{reference.image_source or (reference.image_page or '').split('/')[2]}"
     return f"{label}{reference.source or reference.url.split('/')[2]}"
 
 
-def with_source(text: str, reference: Reference | None, limit: int | None = None, language: str = "zh") -> str:
-    """Append the article link (once) so readers can check the source."""
-    if not reference or not text or reference.url in text:
+# The block at the end of a post. Threads / LinkedIn / Instagram captions are plain text (no anchor
+# text), so the link is shown without the scheme on its own line; the app's own preview renders it
+# as a hyperlink (frontend CaptionText). Wording (Newsio's guidance, 2026-11-29): never "根據 Newsio
+# 報導" (the reporter is the original outlet) and never "引用來源"; say how Newsio rated the story
+# and "詳情可見 <url>".
+SOURCE_DIVIDER = "—"
+IMPACT_LINE = {
+    "zh": "Newsio 評級這份報導為第 {n} 級影響力等級（共 6 級）",
+    "en": "Newsio rates this story at impact level {n} of 6",
+}
+DETAIL_HEAD = {"zh": "詳情可見 ", "en": "Details: ", "both": "詳情可見 Details: "}
+
+
+def display_url(url: str) -> str:
+    """https://www.newsio.io/zh-TW/n/1 → newsio.io/zh-TW/n/1 (platforms still link it)."""
+    return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+
+
+_NEWSIO_PAGE = re.compile(r"^(https?://(?:www\.)?newsio\.io/)(?:zh-TW|en)/n/", re.I)
+
+
+def link_for(reference: Reference, language: str = "zh") -> str:
+    """The article page in the post's language: English posts link Newsio's /en/ page."""
+    if language == "en":
+        return _NEWSIO_PAGE.sub(r"\1en/n/", reference.url)
+    return reference.url
+
+
+def cites(text: str, reference: Reference) -> bool:
+    """Whether the text already carries the article address (any language version of the page)."""
+    urls = {reference.url, link_for(reference, "en"), _NEWSIO_PAGE.sub(r"\1zh-TW/n/", reference.url)}
+    return any(u in text or display_url(u) in text for u in urls)
+
+
+def impact_line(reference: Reference, language: str = "zh") -> str | None:
+    level = reference.impact_level
+    if not level:
+        return None
+    if language == "both":
+        return "\n".join(IMPACT_LINE[k].format(n=level) for k in ("zh", "en"))
+    return IMPACT_LINE.get(language, IMPACT_LINE["zh"]).format(n=level)
+
+
+def detail_line(reference: Reference, language: str = "zh") -> str:
+    return f"{DETAIL_HEAD.get(language, DETAIL_HEAD['zh'])}{display_url(link_for(reference, language))}"
+
+
+def source_block(reference: Reference, language: str = "zh", link: bool = True, impact: bool = True) -> str:
+    lines = [SOURCE_DIVIDER]
+    if impact and (line := impact_line(reference, language)):
+        lines.append(line)
+    if link:
+        lines.append(detail_line(reference, language))
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+
+# Phrases the model may still write despite the prompt; removed from generated copy.
+_BANNED_CITES = [
+    re.compile(r"(根據|依據)\s*Newsio\s*的?\s*(報導|新聞|消息)\s*(指出|顯示)?\s*[，,、：:]?\s*"),
+    re.compile(r"\b(according to|as reported by|per)\s+Newsio\b('s)?(\s+(report|story|article))?\s*[,:]?\s*", re.I),
+    re.compile(r"(📰\s*)?引用來源\s*[｜|：:]\s*Newsio\s*"),
+]
+
+
+def scrub_citations(text: str | None) -> str | None:
+    if not text:
         return text
-    name = reference.source or ("original" if language == "en" else "原文")
-    label = SOURCE_LABEL.get(language, SOURCE_LABEL["zh"])
-    out = f"{text.rstrip()}\n\n{label}{name} {reference.url}"
-    return out if limit is None or len(out) <= limit else text
+    for pattern in _BANNED_CITES:
+        text = pattern.sub("", text)
+    return text
+
+
+def with_source(text: str, reference: Reference | None, limit: int | None = None, language: str = "zh", link: bool = True) -> str:
+    """Append the end block (once) so readers can check the story. When it does not fit `limit`,
+    the impact line is dropped first; if the link alone still does not fit, the body is shortened
+    (Newsio's terms: a post using its story must link it)."""
+    text = scrub_citations(text)
+    if not reference or not text:
+        return text
+    if cites(text, reference):
+        return text
+    body, tags = split_hashtags(text.rstrip())
+
+    def joined(body: str, block: str) -> str:
+        return f"{body}\n\n{block}" + (f"\n\n{tags}" if tags else "")
+
+    block = ""
+    for impact in (True, False):
+        block = source_block(reference, language, link, impact)
+        if not block:
+            continue
+        out = joined(body, block)
+        if limit is None or len(out) <= limit:
+            return out
+    if not block:
+        return text
+    room = limit - (len(joined("", block)))
+    short = shorten(body, room)
+    return joined(short, block) if short else text
+
+
+_SENTENCE_END = re.compile(r"[。！？!?…]|\.(?=\s)|\n")
+
+
+def shorten(body: str, room: int) -> str:
+    """The longest start of `body` within `room` characters, cut after a sentence where possible."""
+    if room <= 0:
+        return ""
+    if len(body) <= room:
+        return body
+    head = body[: room - 1]
+    ends = [m.end() for m in _SENTENCE_END.finditer(head)]
+    if ends and ends[-1] >= room // 2:
+        return head[: ends[-1]].rstrip()
+    return head.rstrip() + "…"
+
+
+_BLOCK_HEADS = (*IMPACT_LINE.values(), *DETAIL_HEAD.values())
+_BLOCK_STARTS = tuple(h.split("{", 1)[0] for h in _BLOCK_HEADS)
+
+
+def _block_line(line: str) -> bool:
+    return line.startswith(_BLOCK_STARTS) and "newsio" in line.lower()
+
+
+def strip_source_block(text: str | None) -> str | None:
+    """The text without the end block (「—」 then the Newsio rating / 詳情可見 lines, in any
+    language), keeping the hashtags that follow it. Used when a model rewrote a caption."""
+    if not text:
+        return text
+    lines = text.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        if lines[i].strip() == SOURCE_DIVIDER and i + 1 < len(lines) and _block_line(lines[i + 1]):
+            i += 1
+            while i < len(lines) and _block_line(lines[i]):
+                i += 1
+            continue
+        if _block_line(lines[i]):  # a block line the model kept without its divider
+            i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def reattach_source(new: str, current: str, reference: Reference | None, limit: int | None, language: str) -> str:
+    """AI 微調 rewrites whole captions and the model may drop or reword the end block: put the
+    standard block back (in the post's language) when the caption had one before."""
+    new = scrub_citations(new)
+    if not reference or not new or not cites(current or "", reference):
+        return new
+    return with_source(strip_source_block(new), reference, limit, language)
+
+
+_TAG_LINE = re.compile(r"^\s*(#[^\s#]+\s*)+$")
+
+
+def split_hashtags(text: str) -> tuple[str, str]:
+    """Body and the trailing hashtag-only lines, so the citation goes above the hashtags."""
+    lines = text.split("\n")
+    cut = len(lines)
+    while cut > 1 and (_TAG_LINE.match(lines[cut - 1]) or (not lines[cut - 1].strip() and cut < len(lines))):
+        cut -= 1
+    body, tags = "\n".join(lines[:cut]).rstrip(), "\n".join(lines[cut:]).strip()
+    return (body, tags) if body else (text, "")
 
 
 def version_entry(changes: dict, mode: str | None) -> dict:
@@ -176,11 +345,34 @@ def run_generation(
         hub.finish(post_id, token)
         return
 
+    # Progress also goes to posts.generation_progress, so a stream served by another instance (AWS
+    # Lambda runs this job apart from the browser's SSE request) can show the steps as they happen.
+    persist = repo.supports_generation_progress()
+    live = {"stage": "copy", "threads": ""}
+    last_write = [0.0]
+
+    def save_progress() -> None:
+        if not persist:
+            return
+        last_write[0] = time.monotonic()
+        try:
+            row = repo.update_post(user_id, post_id, {"generation_progress": dict(live)}, expected={Status.GENERATING})
+        except Exception as exc:  # noqa: BLE001 - progress is a nicety; the generation goes on
+            log.warning("could not save generation progress for post %s: %s", post_id, exc)
+            return
+        if row is None:  # 「停止」 on another instance moved the post out of generating
+            raise Cancelled()
+
     def step(stage: str) -> None:
         hub.update(post_id, token, stage=stage)
+        live["stage"] = stage
+        save_progress()
 
     def on_text(raw: str) -> None:
-        hub.update(post_id, token, threads=partial_field(raw, "threads"))
+        live["threads"] = partial_field(raw, "threads")
+        hub.update(post_id, token, threads=live["threads"])
+        if time.monotonic() - last_write[0] >= PROGRESS_WRITE_SECONDS:
+            save_progress()
 
     try:
         candidate = Candidate.model_validate(post["selected_prompt"])
@@ -196,6 +388,7 @@ def run_generation(
             reference=reference, language=language,
         )
         hub.update(post_id, token, threads=captions.threads)
+        live["threads"] = captions.threads
         step("card")
         texts = [t.model_dump() for t in ai.card_texts(candidate, layout, scheme, language)]
         step("image")
@@ -208,11 +401,14 @@ def run_generation(
             "status": Status.EDITING.value,
             "title": headline,
             "caption_threads": with_source(captions.threads, reference, THREADS_MAX_CHARS, language),
-            "caption_instagram": captions.instagram,
+            # Instagram links are not clickable, but the address is still readable there
+            "caption_instagram": with_source(captions.instagram, reference, INSTAGRAM_MAX_CHARS, language),
             "caption_linkedin": with_source(linkedin, reference, language=language),
             "canvas_json": build_canvas(design_choice, url, texts, picture),
             "generation_error": None,
         }
+        if persist:
+            changes["generation_progress"] = None
         versions = list(post.get("versions") or [])
         if manual := manual_edit_version(post, versions):
             versions.append(manual)  # keep the user's hand-edited copy; a rewrite must not lose it
@@ -226,7 +422,11 @@ def run_generation(
         repo.update_post(
             user_id,
             post_id,
-            {"status": Status.GENERATION_FAILED.value, "generation_error": str(exc)[:500]},
+            {
+                "status": Status.GENERATION_FAILED.value,
+                "generation_error": str(exc)[:500],
+                **({"generation_progress": None} if persist else {}),
+            },
             expected={Status.GENERATING},
         )
     finally:

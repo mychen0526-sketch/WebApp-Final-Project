@@ -4,6 +4,7 @@ import { StudioContext } from './context.js'
 import { api, API_BASE, isAbort } from './lib/api.js'
 import { AuthError, currentUser, DEV_MODE, signOut } from './lib/auth.js'
 import { exportCard } from './lib/exportCard.js'
+import { editorialCta, exportEditorialCard } from './lib/editorialCard.js'
 import { isBusy, layoutName, mergeDraft, patchBody, PLATFORM_NAME, REAL_PLATFORMS, shortDate, toDraft, withLocalOffset } from './lib/posts.js'
 import { CalendarPage } from './pages/Calendar.jsx'
 import { DiscoverPage } from './pages/Discover.jsx'
@@ -13,7 +14,7 @@ import { ReviewPage } from './pages/Review.jsx'
 import { SettingsPage } from './pages/Settings.jsx'
 import { TemplatesPage } from './pages/Templates.jsx'
 import { WorkspacePage } from './pages/Workspace.jsx'
-import { activeDraft, cardBackground, cardCredit, initialState, pageTitle, stageEnabled, STYLES, templateOf } from './studio.js'
+import { activeDraft, cardBackground, cardCredit, cardTinted, EDITORIAL_STYLE, editorialCard, initialState, pageTitle, stageEnabled, STYLES, templateOf } from './studio.js'
 
 const PAGES = {
   workspace: WorkspacePage,
@@ -189,6 +190,11 @@ function Studio({ user, onLogout }) {
         audience: settings.default_audience || current.audience,
         sensitive: settings.sensitive_words || current.sensitive,
         company: settings.brand_name || current.company,
+        // 品牌版型: the card style / language this account's posts start with (e.g. BellD 編輯風 + English)
+        ...(Number.isInteger(settings.card_style) && !current.activeId
+          ? { style: settings.card_style, themeName: STYLES[settings.card_style]?.[2] || current.themeName }
+          : {}),
+        ...(settings.default_language && !current.activeId ? { language: settings.default_language } : {}),
         // BUG-13: restore default destinations; do not let accounts() overwrite this later.
         platforms: defaults.length ? defaults : current.platforms,
       }
@@ -247,12 +253,18 @@ function Studio({ user, onLogout }) {
 
     const exportAndUpload = async (id) => {
       const current = stateRef.current
+      if (current.style === EDITORIAL_STYLE) {
+        // BellD 編輯風: 1080×1350, drawn by the same code as the preview
+        await api.uploadImage(id, await exportEditorialCard(editorialCard(current, editorialCta(current.language))), 'exported')
+        return
+      }
       const style = STYLES[current.style] || STYLES[0]
       const board = document.querySelector('.artboard')
       const blob = await exportCard({
         style,
         background: cardBackground(current),
         credit: cardCredit(current),
+        tint: cardTinted(current),
         company: current.company,
         title: current.title,
         subtitle: current.subtitle,
@@ -724,7 +736,7 @@ function Studio({ user, onLogout }) {
       // Base the next post on an article. mode: photo (use its picture) / blend (AI 融合) / ai (text only).
       useSource(source, mode = source.image_url ? 'photo' : 'ai') {
         const current = stateRef.current
-        const facts = [source.summary, source.source && `（${source.source}${source.published ? `，${source.published}` : ''}）`].filter(Boolean).join('')
+        const facts = [source.summary, source.published && `（${source.published}）`].filter(Boolean).join('')
         patch({
           page: 'workspace',
           stage: 'write',
@@ -769,16 +781,20 @@ function Studio({ user, onLogout }) {
       applyTemplate(index, tone) {
         // BUG-10: locked posts (pending review / approved / …) must keep the submitted card.
         if (stateRef.current.activeId && !editable()) return
+        const editorial = index === EDITORIAL_STYLE
         patch({
           style: index,
           templateId: null,
-          background: null,
+          // BellD 編輯風 is built around the photo: keep the open post's picture
+          background: editorial ? stateRef.current.background : null,
           themeName: STYLES[index][2],
           tone: tone || stateRef.current.tone,
           page: 'workspace',
           stage: stateRef.current.activeId ? 'edit' : stateRef.current.stage,
         })
-        notify('已套用版型', `${STYLES[index][2]}。下次生成或目前的草稿都會用這個配色。`)
+        notify('已套用版型', `${STYLES[index][2]}。下次生成或目前的草稿都會用這個版型，之後登入也會沿用。`)
+        // remember it for new posts (needs migration 0007; older databases just keep it for this session)
+        api.putSettings({ card_style: index }).catch((error) => fail(error, '預設版型沒有存到'))
       },
       async addTemplate(file, name) {
         if (!file) return
@@ -855,6 +871,14 @@ function Studio({ user, onLogout }) {
           await api.putSettings({ brand_name: stateRef.current.company })
         } catch (error) {
           fail(error, '品牌名稱沒有存到')
+        }
+      },
+      async saveDefaultLanguage(language) {
+        patch({ language })
+        try {
+          await api.putSettings({ default_language: language })
+        } catch (error) {
+          fail(error, '預設語言沒有存到')
         }
       },
       async saveDefaultTone(tone) {

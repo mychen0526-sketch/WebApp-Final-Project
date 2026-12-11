@@ -61,6 +61,9 @@ class MemoryRepo:
             ]
         return sorted(rows, key=lambda p: p["updated_at"], reverse=True)
 
+    def supports_generation_progress(self) -> bool:
+        return True
+
     def update_post(self, user_id, post_id, changes, expected=None):
         with self._lock:
             post = self.posts.get(post_id)
@@ -111,6 +114,17 @@ class MemoryRepo:
                 copy.deepcopy(p)
                 for p in self.posts.values()
                 if p["status"] == "publishing" and parse_ts(p["updated_at"]) < before
+            ]
+
+    def list_posts_citing(self, news_id: str, urls: list[str]) -> list[dict]:
+        def cites(canvas) -> bool:
+            return f"/n/{news_id}" in (((canvas or {}).get("reference") or {}).get("url") or "")
+
+        with self._lock:
+            return [
+                copy.deepcopy(p)
+                for p in self.posts.values()
+                if cites(p.get("canvas_json")) or any(cites(v.get("canvas_json")) for v in p.get("versions") or [])
             ]
 
     # ---------- images ----------

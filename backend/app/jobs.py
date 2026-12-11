@@ -20,6 +20,7 @@ import os
 from fastapi import BackgroundTasks
 
 from .services.generation import run_generation
+from .services.newsio import sync_takedowns
 from .services.publishing import publish_post
 from .services.scheduler import refresh_expiring_tokens, run_due_once
 
@@ -55,8 +56,11 @@ def _run(services, job: str, args: dict) -> None:
             publish_post(services, post, args.get("targets"), args.get("confirmed"))
     elif job == "tick":
         run_due_once(services)
-    elif job == "refresh_tokens":
-        refresh_expiring_tokens(services)
+    elif job == "refresh_tokens":  # hourly EventBridge schedule
+        try:
+            refresh_expiring_tokens(services)
+        finally:
+            sync_takedowns(services)
     else:
         raise ValueError(f"unknown job {job!r}")
 

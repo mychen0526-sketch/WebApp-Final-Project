@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     rap_api_key: str = ""
     rap_base_url: str = "https://portal.genai.nchc.org.tw/api/v1"
     rap_text_model: str = "gemma-4-31B-it"
+    # "rap" (default) or "bedrock". The RAP gateway refuses non-Taiwan addresses (every request from
+    # AWS gets a bare 404), so the AWS deployment sets TEXT_BACKEND=bedrock; local dev keeps RAP.
+    text_backend: str = "rap"
+    # Amazon Bedrock (Converse API, credentials from the AWS role). Empty region = the Lambda's own.
+    bedrock_text_model: str = "global.amazon.nova-2-lite-v1:0"
+    bedrock_region: str = ""
     ai_timeout_seconds: int = 90
 
     # Card background: FLUX.1 [schnell] on fal.ai (~US$0.003/image). No key → plain gradient.
@@ -30,12 +36,23 @@ class Settings(BaseSettings):
     fal_blend_model: str = "fal-ai/flux/dev/image-to-image"
     fal_blend_strength: float = 0.82  # 0 = keep the photo, 1 = ignore it
 
-    # News / trend search with lead pictures. "auto": Tavily when TAVILY_API_KEY is set, else the
-    # free Bing News RSS feed; "mock": demo results (no network); "off": search disabled.
+    # News / trend search. "auto" / "newsio": Newsio (off while NEWSIO_API_KEY is empty); "mock":
+    # demo results (no network, also the auto choice with MOCK_AI); "off": search disabled.
+    # The Tavily / Bing News RSS fallbacks were removed 2026-11-29 (publisher pictures, Bing terms).
     search_backend: str = "auto"
-    tavily_api_key: str = ""
-    # Bing News markets, comma separated; all are searched and the results interleaved
-    search_market: str = "zh-TW,en-US"
+    # Newsio Partner API (server-side only, never sent to the browser). Results have no pictures.
+    newsio_api_key: str = ""
+    newsio_base_url: str = "https://api.newsio.io/v1"
+    newsio_lang: str = "zh-TW"  # zh-TW or en: language of headline / summary
+    newsio_days: int = 90  # search the last N days first (0 = all history); falls back to all if empty
+    # 「找圖片」: keyword stock photos for posts (Newsio articles have no pictures). "auto" = Pixabay
+    # when PIXABAY_API_KEY is set, else Pexels when PEXELS_API_KEY is set, else off; "pixabay" /
+    # "pexels" force one; "off" hides it. Keys are server-side only.
+    picture_search: str = "auto"
+    pixabay_api_key: str = ""
+    pixabay_lang: str = "zh"  # Pixabay search language (zh, en, ...)
+    pexels_api_key: str = ""
+    pexels_locale: str = "zh-TW"
 
     # Mock switches: run the whole flow without external services
     mock_ai: bool = False
@@ -107,7 +124,18 @@ class Settings(BaseSettings):
 
     @property
     def ai_is_mock(self) -> bool:
-        return self.mock_ai or not self.rap_api_key
+        if self.mock_ai:
+            return True
+        if self.text_backend == "bedrock":
+            return not self.bedrock_text_model
+        return not self.rap_api_key
+
+    @property
+    def text_backend_name(self) -> str:
+        """What /health reports: mock, rap or bedrock."""
+        if self.ai_is_mock:
+            return "mock"
+        return "bedrock" if self.text_backend == "bedrock" else "rap"
 
     @property
     def search_mode(self) -> str:
@@ -115,7 +143,7 @@ class Settings(BaseSettings):
             return self.search_backend
         if self.mock_ai:
             return "mock"
-        return "tavily" if self.tavily_api_key else "rss"
+        return "newsio"
 
     @property
     def image_backend(self) -> str:

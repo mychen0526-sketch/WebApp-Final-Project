@@ -59,7 +59,7 @@ parameter_overrides = "FunctionName=\"$FunctionName\" EnvParameterName=\"$EnvPar
     [IO.File]::WriteAllText($samcfg, $cfg, $utf8)
 }
 Push-Location $deployDir
-try { Step "sam deploy (answer y to deploy the changeset)" { sam deploy --no-fail-on-empty-changeset } }
+try { Step "sam deploy (answer y to deploy the changeset)" { sam deploy --no-fail-on-empty-changeset --region $Region } }
 finally { Pop-Location }
 
 $api = (Out "ApiUrl").TrimEnd("/")

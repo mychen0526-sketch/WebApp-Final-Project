@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { AdjustChat } from '../components/AdjustChat.jsx'
 import { CaptionText } from '../components/CaptionText.jsx'
 import { DragCanvas } from '../components/DragCanvas.jsx'
+import { EditorialCanvas } from '../components/EditorialCanvas.jsx'
+import { editorialCta } from '../lib/editorialCard.js'
 import { useStudio } from '../context.js'
 import { defaultScheduleInput, isRealPlatform, PLATFORM_NAME, REAL_PLATFORM_LIST } from '../lib/posts.js'
 import { NewsCard } from './Discover.jsx'
@@ -21,6 +23,9 @@ import {
   stageEnabled,
   STYLES,
   cardTinted,
+  EDITORIAL_STYLE,
+  editorialCard,
+  isEditorial,
   TONES,
 } from '../studio.js'
 
@@ -252,6 +257,12 @@ function ReferencePanel({ editing = false }) {
 
 function Canvas({ draggable, compact = false }) {
   const { state, moveLayout } = useStudio()
+  const editorial = isEditorial(state)
+  const card = editorial ? editorialCard(state, editorialCta(state.language)) : null
+  const key = card ? JSON.stringify(card) : ''
+  // same object while nothing on the card changed, so the preview is not redrawn on every keystroke elsewhere
+  const stable = useMemo(() => card, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (editorial) return <EditorialCanvas card={stable} compact={compact} />
   const style = STYLES[state.style] || STYLES[0]
   const layout = state.layout ?? layoutPreset('top')
   return (
@@ -457,7 +468,7 @@ function EditStage() {
               <textarea value={state.title} onChange={(event) => patch({ title: event.target.value })} style={{ minHeight: 56 }} />
             </label>
             <label className="field" style={{ marginTop: 10 }}>
-              圖卡副標
+              {isEditorial(state) ? '左上小標（橘字，例如 AGENT CREDENTIALS）' : '圖卡副標'}
               <input value={state.subtitle} onChange={(event) => patch({ subtitle: event.target.value })} />
             </label>
             <label className="field" style={{ marginTop: 10 }}>
@@ -465,7 +476,7 @@ function EditStage() {
               <input
                 value={state.description || ''}
                 onChange={(event) => patch({ description: event.target.value })}
-                placeholder={state.language === 'both' ? '中英雙語時這裡應是英文說明' : '選填，顯示在副標下方'}
+                placeholder={state.language === 'both' ? '中英雙語時這裡應是英文說明' : isEditorial(state) ? '標題下方的一兩句說明' : '選填，顯示在副標下方'}
               />
             </label>
             <div className="tabs" style={{ marginTop: 14 }}>
@@ -532,7 +543,13 @@ function EditStage() {
                         className={index === state.style ? 'swatch on' : 'swatch'}
                         style={{ background: `linear-gradient(135deg, ${item[0]}, ${item[1]})` }}
                         title={item[2]}
-                        onClick={() => patch({ style: index, themeName: item[2], templateId: null, background: null })}
+                        onClick={() => patch({
+                          style: index,
+                          themeName: item[2],
+                          templateId: null,
+                          // BellD 編輯風 is built around the photo: keep it
+                          background: index === EDITORIAL_STYLE ? state.background : null,
+                        })}
                       />
                     ))}
                   </div>
@@ -582,7 +599,7 @@ function EditStage() {
         </section>
 
         <section className="stack edit-canvas">
-          <p className="meta canvas-hint">拖曳文字調整位置</p>
+          <p className="meta canvas-hint">{isEditorial(state) ? "BellD 編輯風：版面固定，改左邊的文字即可" : "拖曳文字調整位置"}</p>
           {state.imageNote ? <p className="notice">{state.imageNote}</p> : null}
           <Canvas draggable />
           <AdjustChat key={state.activeId} />

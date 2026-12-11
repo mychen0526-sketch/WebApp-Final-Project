@@ -16,6 +16,10 @@ log = logging.getLogger(__name__)
 PROGRESS_RECHECK_SECONDS = 300
 
 
+# user_settings columns added by migration 0007 (品牌版型)
+BRAND_STYLE_COLUMNS = ("card_style", "default_language")
+
+
 class SupabaseRepo:
     def __init__(self, client: Client) -> None:
         self.db = client
@@ -188,7 +192,16 @@ class SupabaseRepo:
 
     def upsert_settings(self, user_id, data):
         row = {"user_id": user_id, **data}
-        return self.db.table("user_settings").upsert(row, on_conflict="user_id").execute().data[0]
+        try:
+            return self.db.table("user_settings").upsert(row, on_conflict="user_id").execute().data[0]
+        except Exception as exc:  # noqa: BLE001 - PostgREST: column does not exist
+            brand = {k for k in BRAND_STYLE_COLUMNS if k in row}
+            if not brand or not any(k in str(exc) for k in brand):
+                raise
+            # migration 0007 not applied yet: save the rest; the style then lives only in the browser
+            log.warning("user_settings.%s unavailable (run migration 0007): %s", "/".join(sorted(brand)), exc)
+            rest = {k: v for k, v in row.items() if k not in brand}
+            return self.db.table("user_settings").upsert(rest, on_conflict="user_id").execute().data[0]
 
     def add_feedback(self, user_id, post_id, rating):
         row = {"user_id": user_id, "post_id": post_id, "rating": rating}

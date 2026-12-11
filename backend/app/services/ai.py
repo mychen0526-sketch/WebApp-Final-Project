@@ -80,6 +80,35 @@ def language_rules(language: str | None) -> dict[str, str]:
     return LANGUAGE_RULES.get(language or "zh", LANGUAGE_RULES["zh"])
 
 
+# BellD 編輯風 (the @belld.ai Instagram look): highlight is the small orange KICKER label above the
+# headline, the headline is a short question or punchy statement, the description is one or two plain
+# sentences with the concrete news fact. Examples are from the account's own covers.
+EDITORIAL_RULES: dict[str, dict[str, str]] = {
+    "zh": {
+        "headline": "8～18 個字的短問句或短句，口語、直接，例如「登入過期了，然後呢？」",
+        "highlight": "左上角的小標籤：2～6 個字的主題分類，例如「代理人權限」「AI 宣稱」",
+        "description": "一到兩句具體說明（30～60 字），講清楚發生了什麼事，例如「微軟說自家的 Azure SRE Agent 繞過控管取得並儲存了憑證。」",
+    },
+    "en": {
+        "headline": "3～7 個英文單字的短問句或有力短句，48 個字元以內，例如「Login expired. Now what?」「Can an AI approve your pull request?」",
+        "highlight": "左上角的小標籤：2～4 個英文單字、全部大寫的主題分類，24 個字元以內，例如「AGENT CREDENTIALS」「AI LAUNCH CHECKS」",
+        "description": "一到兩句完整英文（14～28 個單字、150 個字元以內），講清楚具體事實，例如「Microsoft says its own Azure SRE Agent bypassed controls to obtain and store credentials.」",
+    },
+    "both": {
+        "headline": "繁體中文 8～18 個字的短問句或短句，例如「登入過期了，然後呢？」",
+        "highlight": "左上角的小標籤：2～4 個英文單字、全部大寫，例如「AGENT CREDENTIALS」",
+        "description": "一到兩句英文（14～28 個單字、150 個字元以內），是主標題的具體英文說明",
+    },
+}
+
+
+def card_rules(language: str | None, scheme: design.ColorScheme) -> dict[str, str]:
+    rules = language_rules(language)
+    if design.is_editorial(scheme):
+        rules = {**rules, **EDITORIAL_RULES.get(language or "zh", EDITORIAL_RULES["zh"])}
+    return rules
+
+
 class AIError(RuntimeError):
     """Generation failed (API error, timeout, or output that could not be parsed)."""
 
@@ -164,7 +193,7 @@ def prompt_captions(goal, tone, audience, candidate, mode, reference: Reference 
 def prompt_adjust(body: AdjustIn, language: str = "zh") -> str:
     rules = language_rules(language)
     current = body.current
-    palettes = "、".join(f"{i} 號 {name}" for i, name in enumerate(current.palettes)) or "0～3 號"
+    palettes = "、".join(f"{i} 號 {name}" for i, name in enumerate(current.palettes)) or "0～4 號"
     history = "\n".join(f"{'使用者' if t.role == 'user' else '助理'}：{t.text}" for t in body.history[-8:]) or "（無）"
     return render(
         "e_adjust.txt",
@@ -186,7 +215,7 @@ def prompt_adjust(body: AdjustIn, language: str = "zh") -> str:
 
 
 def prompt_card_texts(candidate, layout, scheme, language="zh") -> str:
-    rules = language_rules(language)
+    rules = card_rules(language, scheme)
     return render(
         "d_layout.txt",
         {

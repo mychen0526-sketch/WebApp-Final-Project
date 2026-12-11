@@ -15,6 +15,8 @@ DEFAULTS = {
     "default_audience": "創業者與科技從業者",
     "sensitive_words": safety.DEFAULT_SENSITIVE_WORDS,
     "default_platforms": [],
+    "card_style": None,  # None: the workspace keeps its own default (墨藍)
+    "default_language": "zh",
 }
 
 

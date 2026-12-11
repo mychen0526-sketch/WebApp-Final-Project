@@ -40,9 +40,12 @@ INSTAGRAM_MAX_CHARS = 2200  # same as routers/posts.py
 
 def build_canvas(design_choice: dict, image_url: str, texts: list[dict], picture: dict | None = None) -> dict:
     picture = picture or {}
+    editorial = design_choice["style"] == design.EDITORIAL_STYLE
     return {
         "width": design.CANVAS_SIZE,
-        "height": design.CANVAS_SIZE,
+        # BellD 編輯風 is a 4:5 portrait card like the account's Instagram posts
+        "height": design.EDITORIAL_HEIGHT if editorial else design.CANVAS_SIZE,
+        "card": "editorial" if editorial else "classic",
         "layout": design_choice["layout"],
         "style": design_choice["style"],
         "visual_style": design_choice["visual_style"],

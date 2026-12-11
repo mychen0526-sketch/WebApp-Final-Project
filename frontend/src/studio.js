@@ -35,7 +35,30 @@ export const STYLES = [
   ['#2c4a3e', '#7fa08f', '松綠'],
   ['#4a3428', '#b08968', '焦糖'],
   ['#3a2f2a', '#c4a484', '暖砂'],
+  // the @belld.ai Instagram look: 4:5 card, darkened photo, orange kicker / bar (lib/editorialCard.js)
+  ['#141414', '#F26B21', 'BellD 編輯風'],
 ]
+
+/** Index of BellD 編輯風 in STYLES; same as backend design.EDITORIAL_STYLE. */
+export const EDITORIAL_STYLE = 4
+
+export function isEditorial(state) {
+  return state.style === EDITORIAL_STYLE
+}
+
+// 品牌版型: an uploaded template named 「logo」 is the brand mark drawn at the bottom of editorial cards.
+export function logoTemplate(state) {
+  return state.templates.find((item) => /logo/i.test(item.name || '')) || null
+}
+
+// @handle in the card footer: the connected Threads (then Instagram) account, else none.
+export function brandHandle(state) {
+  for (const platform of ['threads', 'instagram']) {
+    const account = (state.accounts || []).find((item) => item.platform === platform && item.connected && item.username)
+    if (account) return `@${account.username}`
+  }
+  return ''
+}
 
 export const DEFAULT_LAYOUT = {
   image: { x: 50, y: 30 },
@@ -157,6 +180,22 @@ export function templateUrl(state, id = state.templateId) {
 // What sits behind the text on the card: a chosen template, else the AI picture / news photo, else the gradient.
 export function cardBackground(state) {
   return templateUrl(state) || state.background || null
+}
+
+// What the BellD 編輯風 renderer needs (see lib/editorialCard.js for where each line goes).
+export function editorialCard(state, cta) {
+  return {
+    kicker: state.subtitle || '',
+    title: state.title || '',
+    description: state.description || '',
+    cta,
+    credit: cardCredit(state),
+    background: cardBackground(state),
+    logo: logoTemplate(state)?.url || null,
+    brand: state.company || '',
+    handle: brandHandle(state),
+    font: state.font,
+  }
 }
 
 // Credit line on the card: only when the picture behind the text is a news photo (not a template).

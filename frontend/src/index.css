@@ -786,3 +786,16 @@ input[type="range"] { width: 140px; accent-color: var(--ink); }
 .mode-row .mode { border: 0; background: transparent; padding: 6px 12px; font-size: 12.5px; color: var(--muted); }
 .mode-row .mode + .mode { border-left: 1px solid var(--line); }
 .mode-row .mode.on { background: var(--ink); color: var(--panel); }
+
+/* BellD 編輯風: the canvas preview keeps the 4:5 card ratio */
+.artboard.is-editorial { padding: 0; background: #141414; aspect-ratio: auto; min-height: 0; }
+.artboard.is-editorial canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; }
+.artboard.is-editorial footer { padding: 8px 12px; background: var(--wash); color: var(--muted); opacity: 1; }
+.editorial-swatch {
+  height: 120px; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px;
+  background: linear-gradient(180deg, rgba(20,20,20,.7), rgba(20,20,20,.95)), #2b2b2b; color: #fff;
+  font-family: Manrope, 'Noto Sans TC', sans-serif;
+}
+.editorial-swatch .k { color: #F26B21; font-size: 9px; font-weight: 700; letter-spacing: .06em; margin-bottom: auto; }
+.editorial-swatch b { font-size: 17px; line-height: 1.15; }
+.editorial-swatch i { width: 28px; height: 3px; background: #F26B21; }

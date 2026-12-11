@@ -113,10 +113,13 @@ def _design_from(services: Services, user_id: str, post: dict, body) -> dict:
     else:
         reference = canvas.get("reference")
     image_mode = body.image_mode or (canvas.get("image_mode") if canvas.get("image_mode") in ("photo", "blend") else None)
+    style = body.style if body.style is not None else canvas.get("style")
+    # a new card style brings its own default picture style (BellD 編輯風 → photo-like)
+    kept_visual = canvas.get("visual_style") if style == canvas.get("style") else None
     choice = design.resolve(
         body.layout or canvas.get("layout"),
-        body.style if body.style is not None else canvas.get("style"),
-        body.visual_style or canvas.get("visual_style"),
+        style,
+        body.visual_style or kept_visual,
         image_mode,
         reference,
     )

@@ -93,19 +93,28 @@ def display_url(url: str) -> str:
     return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
 
 
-_NEWSIO_PAGE = re.compile(r"^(https?://(?:www\.)?newsio\.io/)(?:zh-TW|en)/n/", re.I)
+# Newsio's English site has no language prefix (hreflang="en" is https://newsio.io/): the English
+# article page is newsio.io/n/<id>, the Chinese one newsio.io/zh-TW/n/<id>. newsio.io/en/n/<id>
+# is a 404, but posts made before 2026-12-16 link it, so it still counts as cited (and is fixed).
+_NEWSIO_PAGE = re.compile(r"^(https?://(?:www\.)?newsio\.io/)(?:(?:zh-TW|en)/)?n/", re.I)
+_BROKEN_EN_LINK = re.compile(r"\b((?:https?://)?(?:www\.)?newsio\.io/)en/n/", re.I)
 
 
 def link_for(reference: Reference, language: str = "zh") -> str:
-    """The article page in the post's language: English posts link Newsio's /en/ page."""
+    """The article page in the post's language: English posts link Newsio's English page."""
     if language == "en":
-        return _NEWSIO_PAGE.sub(r"\1en/n/", reference.url)
+        return _NEWSIO_PAGE.sub(r"\1n/", reference.url)
     return reference.url
+
+
+def fix_newsio_links(text: str | None) -> str | None:
+    """newsio.io/en/n/<id> (a 404, written by older versions) → newsio.io/n/<id>."""
+    return _BROKEN_EN_LINK.sub(r"\1n/", text) if text else text
 
 
 def cites(text: str, reference: Reference) -> bool:
     """Whether the text already carries the article address (any language version of the page)."""
-    urls = {reference.url, link_for(reference, "en"), _NEWSIO_PAGE.sub(r"\1zh-TW/n/", reference.url)}
+    urls = {reference.url, *(_NEWSIO_PAGE.sub(rf"\1{p}n/", reference.url) for p in ("", "zh-TW/", "en/"))}
     return any(u in text or display_url(u) in text for u in urls)
 
 
@@ -144,7 +153,7 @@ def scrub_citations(text: str | None) -> str | None:
         return text
     for pattern in _BANNED_CITES:
         text = pattern.sub("", text)
-    return text
+    return fix_newsio_links(text)
 
 
 def with_source(text: str, reference: Reference | None, limit: int | None = None, language: str = "zh", link: bool = True) -> str:

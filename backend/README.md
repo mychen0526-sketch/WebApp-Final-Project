@@ -143,7 +143,7 @@ Newsio 評級這份報導為第 <1–6> 級影響力等級（共 6 級）   ← 
 詳情可見 newsio.io/zh-TW/n/<id>
 ```
 
-用詞依 Newsio 開發者 2026-11-29 的建議：不寫「根據 Newsio 報導」（報導者是原始媒體），也不寫「引用來源」。`b_copy.txt`／`e_adjust.txt` 要模型不寫出處句，`scrub_citations` 再把模型仍寫出的「根據 Newsio…」「According to Newsio」「引用來源」拿掉（生成與 AI 微調都會過）。英文是 `Newsio rates this story at impact level <n> of 6`／`Details: <url>`。平台的內文只接受純文字，所以網址只拿掉 `https://`。Threads 放不下 500 字時先拿掉評級那一行，還是放不下就不加。Instagram 的連結不能點，但網址照樣放（讀者看得到）。app 內的預覽（`components/CaptionText.jsx`）把網址顯示成超連結，文字和會發出去的一樣。
+用詞依 Newsio 開發者 2026-11-29 的建議：不寫「根據 Newsio 報導」（報導者是原始媒體），也不寫「引用來源」。`b_copy.txt`／`e_adjust.txt` 要模型不寫出處句，`scrub_citations` 再把模型仍寫出的「根據 Newsio…」「According to Newsio」「引用來源」拿掉（生成與 AI 微調都會過）。英文是 `Newsio rates this story at impact level <n> of 6`／`Details: <url>`，網址是 Newsio 英文頁 `newsio.io/n/<id>`（英文版沒有語言前綴，`newsio.io/en/n/<id>` 是 404；舊版產生的 `/en/` 連結會在生成、AI 微調與發布時改正）。平台的內文只接受純文字，所以網址只拿掉 `https://`。Threads 放不下 500 字時先拿掉評級那一行，還是放不下就不加。Instagram 的連結不能點，但網址照樣放（讀者看得到）。app 內的預覽（`components/CaptionText.jsx`）把網址顯示成超連結，文字和會發出去的一樣。
 
 **新聞圖片**：建立或重新生成時帶 `reference`（`/api/research` 的一筆結果）與 `image_mode`（`photo`／`blend`／`ai`）。文案會引用它並在 LinkedIn（與放得下時的 Threads）文末附原文連結；圖片下載後裁成 1080² JPEG 存為 `post_images.source = reference`。`canvas_json` 會多 `reference`、`image_mode`、`credit`（圖卡上的出處）、`image_note`（圖片不能用時改用 AI 底圖的原因）。重新生成不帶 `reference` 沿用原本的，帶 `null` 移除。模板優先於新聞圖片。
 

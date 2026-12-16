@@ -347,7 +347,7 @@ def test_citation_in_english_and_without_link():
     from app.services.generation import with_source
 
     out = with_source("Body.", _ref(impact_level=4), language="en")
-    assert "Newsio rates this story at impact level 4 of 6" in out and f"Details: newsio.io/en/n/{NEWS_ID}" in out
+    assert "Newsio rates this story at impact level 4 of 6" in out and f"Details: newsio.io/n/{NEWS_ID}" in out
     assert "newsio.io" not in with_source("Body.", _ref(impact_level=4), link=False)
 
 
@@ -557,7 +557,7 @@ def test_picture_page_must_be_http(client):
 
 # ---------------------------------------------------------------- English posts / AI 微調 keep the block
 EN_IMPACT = "Newsio rates this story at impact level 4 of 6"
-EN_DETAIL = f"Details: newsio.io/en/n/{NEWS_ID}"
+EN_DETAIL = f"Details: newsio.io/n/{NEWS_ID}"
 
 
 def test_english_block_is_english_and_links_the_english_page():
@@ -566,7 +566,26 @@ def test_english_block_is_english_and_links_the_english_page():
     out = with_source("Body.\n\n#AI", _ref(impact_level=4), 500, "en")
     assert out == f"Body.\n\n—\n{EN_IMPACT}\n{EN_DETAIL}\n\n#AI"
     assert "評級" not in out and "詳情可見" not in out
-    assert with_source(out, _ref(impact_level=4), 500, "en") == out  # the /en/ page counts as cited
+    assert with_source(out, _ref(impact_level=4), 500, "en") == out  # the English page counts as cited
+
+
+def test_english_link_is_not_the_404_en_page():
+    """newsio.io/en/n/<id> is a 404; the English page is newsio.io/n/<id>. Older posts that carry
+    the /en/ link count as cited (no second block) and get the working link."""
+    from app.services.generation import fix_newsio_links, link_for, with_source
+    from app.services.publishing import caption_for
+
+    assert link_for(_ref(), "en") == f"https://newsio.io/n/{NEWS_ID}"
+    assert link_for(_ref(), "zh") == link_for(_ref(), "both") == f"https://newsio.io/zh-TW/n/{NEWS_ID}"
+    assert link_for(_ref().model_copy(update={"url": f"https://newsio.io/n/{NEWS_ID}"}), "en") == f"https://newsio.io/n/{NEWS_ID}"
+
+    old = f"Body.\n\n—\n{EN_IMPACT}\nDetails: newsio.io/en/n/{NEWS_ID}"
+    fixed = f"Body.\n\n—\n{EN_IMPACT}\n{EN_DETAIL}"
+    assert fix_newsio_links(old) == fixed
+    assert fix_newsio_links(f"https://www.newsio.io/en/n/{NEWS_ID}") == f"https://www.newsio.io/n/{NEWS_ID}"
+    assert fix_newsio_links("see example.com/en/n/1 and newsio.io/zh-TW/n/1") == "see example.com/en/n/1 and newsio.io/zh-TW/n/1"
+    assert with_source(old, _ref(impact_level=4), 500, "en") == fixed
+    assert caption_for({"caption_linkedin": old}, "linkedin") == fixed
 
 
 def test_english_threads_budget_leaves_room_for_the_block():

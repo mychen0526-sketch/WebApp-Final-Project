@@ -28,6 +28,7 @@ from datetime import timedelta
 
 from ..state import Status
 from ..timeutil import now_iso, parse_ts, utcnow
+from .generation import fix_newsio_links
 from .platforms.base import PublishError
 from .tokens import TokenDecryptError
 
@@ -53,7 +54,7 @@ def caption_for(post: dict, platform: str) -> str:
     text = post.get(CAPTION_FIELD[platform]) or ""
     if platform == "linkedin" and not text:  # posts made before LinkedIn existed
         text = post.get("caption_instagram") or post.get("caption_threads") or ""
-    return text
+    return fix_newsio_links(text)  # drafts made before the English link was fixed
 
 
 def final_status(platforms: list[str], publications: list[dict]) -> Status:

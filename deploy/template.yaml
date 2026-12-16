@@ -61,6 +61,15 @@ Resources:
             - Effect: Allow
               Action: lambda:InvokeFunction
               Resource: !Sub arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${FunctionName}
+            # AI text on Amazon Bedrock (TEXT_BACKEND=bedrock): the RAP gateway refuses AWS addresses.
+            # Cross-region / global inference profiles also need the foundation model in every region.
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource:
+                - arn:aws:bedrock:*::foundation-model/*
+                - !Sub arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*
       Events:
         Tick:
           Type: ScheduleV2

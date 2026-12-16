@@ -128,7 +128,8 @@ export function patchBody(state) {
   const canvas = state.canvas || {}
   const texts = (canvas.texts || []).map((item) => {
     if (item.textType === 'headline') return { ...item, text: state.title.replaceAll('\n', ' ').slice(0, 60) || item.text }
-    if (item.textType === 'highlight' && state.subtitle) return { ...item, text: state.subtitle.slice(0, 60) }
+    // an emptied subtitle is saved empty (it may have held a sensitive word the user removed)
+    if (item.textType === 'highlight') return { ...item, text: state.subtitle.slice(0, 60) }
     if (item.textType === 'description' && state.description) return { ...item, text: state.description.slice(0, 80) }
     return item
   })

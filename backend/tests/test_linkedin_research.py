@@ -7,7 +7,7 @@ from app.schemas import Reference
 from app.services import design
 from app.services.images import FluxImageAI
 from app.services.platforms import linkedin as li
-from app.services.research import RssResearch, normalize_picture, page_meta
+from app.services.research import normalize_picture
 from app.services.webfetch import FetchError, SafeFetcher
 
 from .conftest import PNG, CANDIDATE, FakeFetcher, connect, create_post, export_card, jpeg_bytes, to_approved
@@ -137,95 +137,6 @@ def test_research_requires_query(client):
     assert client.post("/api/research", json={"query": "   "}).status_code == 422
 
 
-def test_page_meta_reads_og_tags():
-    page = """<html><head>
-      <meta content="https://cdn.site.com/a.jpg" property="og:image">
-      <meta property='og:site_name' content='聯合新聞網'>
-      <meta name="description" content="摘要 &amp; 重點">
-    </head></html>"""
-    meta = page_meta(page, "https://udn.com/news/1")
-    assert meta["image_url"] == "https://cdn.site.com/a.jpg"
-    assert meta["source"] == "聯合新聞網" and meta["summary"] == "摘要 & 重點"
-    assert page_meta('<meta property="og:image" content="/img/b.png">', "https://x.com/n/1")["image_url"] == "https://x.com/img/b.png"
-
-
-def test_rss_search_prefers_publisher_picture(services):
-    feed = """<?xml version="1.0" encoding="utf-8"?><rss version="2.0" xmlns:News="https://www.bing.com/x"><channel>
-      <item><title>新聞一</title>
-        <link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fnews.example.com%2fstory%2f1&amp;c=1</link>
-        <description>摘要一</description><pubDate>Tue, 17 Nov 2026 12:42:00 GMT</pubDate>
-        <News:Source>示範新聞網</News:Source><News:Image>http://www.bing.com/th?id=A&amp;pid=News</News:Image>
-        <News:ImageMaxWidth>1107</News:ImageMaxWidth><News:ImageMaxHeight>738</News:ImageMaxHeight></item>
-      <item><title>新聞二</title>
-        <link>http://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fother.example.com%2f2</link>
-        <News:Image>http://www.bing.com/th?id=B&amp;pid=News</News:Image></item>
-    </channel></rss>"""
-    fetcher = services.fetcher
-    fetcher.add("https://www.bing.com/news/search?q=AI&format=rss&mkt=zh-TW", feed.encode(), "application/rss+xml")
-    fetcher.add(
-        "https://news.example.com/story/1",
-        b'<meta property="og:image" content="https://news.example.com/lead.jpg">',
-        "text/html",
-    )
-    refs = RssResearch(fetcher).search("AI", 5)
-    assert [r.url for r in refs] == ["https://news.example.com/story/1", "https://other.example.com/2"]
-    assert refs[0].image_url == "https://news.example.com/lead.jpg"  # publisher's own picture
-    assert refs[0].source == "示範新聞網" and refs[0].published == "2026-11-17"
-    assert refs[1].image_url == "https://www.bing.com/th?id=B&pid=News&w=1080&h=1080&c=14"  # fallback thumbnail
-    assert refs[1].source == "other.example.com"
-
-
-EMPTY_FEED = b'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>x</title></channel></rss>'
-ONE_ITEM_FEED = b"""<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>
-  <item><title>All Code Is Slop (Except Mine)</title>
-    <link>http://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fnote.com%2fa%2f1</link></item>
-</channel></rss>"""
-
-
-def _feed(*items: tuple[str, str]) -> bytes:
-    rows = "".join(
-        f"<item><title>{title}</title><link>http://www.bing.com/news/apiclick.aspx?url={url}</link></item>"
-        for title, url in items
-    )
-    return f'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel>{rows}</channel></rss>'.encode()
-
-
-def test_rss_search_covers_zh_and_en_markets_interleaved(services):
-    fetcher = services.fetcher
-    base = "https://www.bing.com/news/search?q=SpaceX&format=rss&mkt="
-    fetcher.add(base + "zh-TW", _feed(("星艦回收", "https://tw.example.com/1"), ("星艦第二則", "https://tw.example.com/2")),
-                "application/xml")
-    fetcher.add(base + "en-US", _feed(("Starship caught", "https://us.example.com/1"),
-                                      ("星艦回收", "https://tw.example.com/1")), "application/xml")  # duplicate
-    refs = RssResearch(fetcher, "zh-TW,en-US").search("SpaceX", 5)
-    assert [r.url for r in refs] == ["https://tw.example.com/1", "https://us.example.com/1", "https://tw.example.com/2"]
-
-
-def test_rss_search_finds_english_story_missing_from_zh_market(services):
-    fetcher = services.fetcher
-    q = "SpaceX%20all%20AI%20code%20are%20slop%20except%20mine"
-    fetcher.add(f"https://www.bing.com/news/search?q={q}&format=rss&mkt=zh-TW", EMPTY_FEED, "application/xml")
-    fetcher.add(f"https://www.bing.com/news/search?q={q}&format=rss&mkt=en-US", ONE_ITEM_FEED, "application/xml")
-    refs = RssResearch(fetcher).search("SpaceX all AI code are slop except mine", 5)
-    assert [r.url for r in refs] == ["https://note.com/a/1"]
-
-
-def test_rss_search_survives_one_market_failing(services):
-    fetcher = services.fetcher  # en-US is not registered → HTTP 404 for that market only
-    fetcher.add("https://www.bing.com/news/search?q=AI&format=rss&mkt=zh-TW",
-                _feed(("新聞", "https://tw.example.com/1")), "application/xml")
-    assert [r.url for r in RssResearch(fetcher, "zh-TW,en-US").search("AI", 5)] == ["https://tw.example.com/1"]
-    with pytest.raises(Exception, match="新聞搜尋失敗"):
-        RssResearch(fetcher, "en-US").search("AI", 5)
-
-
-def test_parse_markets():
-    from app.services.research import parse_markets
-
-    assert parse_markets(" zh-TW , en-US,zh-TW ") == ["zh-TW", "en-US"]
-    assert parse_markets("") == ["zh-TW"]
-
-
 def test_safe_fetcher_does_not_offer_alpn():
     # httpcore calls set_alpn_protocols(["http/1.1"]) on every connection; Bing answers that
     # TLS fingerprint with an empty / off-topic news feed, so the fetcher must ignore it.
@@ -264,8 +175,10 @@ def test_photo_mode_uses_news_picture_and_credits_it(client, services):
     sources = [i["source"] for i in post["images"]]
     assert sources == ["reference"] and canvas["image"]["url"] == post["images"][0]["public_url"]
     # the article is linked so readers can check it
-    assert REFERENCE["url"] in post["caption_linkedin"] and "示範新聞網" in post["caption_linkedin"]
-    assert REFERENCE["url"] in post["caption_threads"] and len(post["caption_threads"]) <= 500
+    link = "—\n詳情可見 " + REFERENCE["url"].removeprefix("https://")
+    assert link in post["caption_linkedin"] and "引用來源" not in post["caption_linkedin"]
+    assert link in post["caption_threads"] and len(post["caption_threads"]) <= 500
+    assert link in post["caption_instagram"] and "根據" not in post["caption_instagram"]
 
 
 def test_unreachable_picture_falls_back_to_ai_background(client):
@@ -327,3 +240,16 @@ def test_resolve_ignores_image_mode_without_reference():
     assert design.resolve(None, None, None, "photo", None)["image_mode"] == "ai"
     ref = Reference.model_validate(REFERENCE).model_dump()
     assert design.resolve(None, None, None, None, ref)["image_mode"] == "photo"
+
+
+def test_sensitive_word_in_card_subtitle_blocks_submit(client):
+    """圖卡副標 lives in canvas_json.ui (there may be no highlight element to copy it into)."""
+    connect(client, "threads")
+    post = create_post(client)
+    canvas = dict(post.get("canvas_json") or {})
+    canvas["texts"] = [t for t in canvas.get("texts") or [] if t.get("textType") != "highlight"]
+    canvas["ui"] = {"title": post["title"], "subtitle": "下一季的未公開產品", "font": 30}
+    client.patch(f"/api/posts/{post['id']}", json={"canvas_json": canvas})
+    export_card(client, post["id"])
+    resp = client.post(f"/api/posts/{post['id']}/submit", json={"platforms": ["threads"]})
+    assert resp.status_code == 422 and resp.json()["detail"]["detected"] == ["未公開產品"]

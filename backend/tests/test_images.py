@@ -8,7 +8,7 @@ from app.config import Settings
 from app.container import build_ai
 from app.schemas import Candidate
 from app.services import ai, design, images
-from app.services.ai import AIError, MockAI, RapAI
+from app.services.ai import AIError, BedrockAI, MockAI, RapAI
 
 PNG = b"\x89PNG\r\n\x1a\nfake"
 CAND = Candidate(title="新創的影響", angle="分析公告", hook="先想三件事")
@@ -131,6 +131,9 @@ def test_no_fal_key_gives_gradient():
         ({"fal_api_key": "f"}, MockAI, images.FalFlux),
         ({"rap_api_key": "r", "fal_api_key": "f"}, RapAI, images.FalFlux),
         ({"rap_api_key": "r", "fal_api_key": "f", "mock_ai": True}, MockAI, "mock"),
+        ({"text_backend": "bedrock"}, BedrockAI, None),
+        ({"text_backend": "bedrock", "rap_api_key": "r", "fal_api_key": "f"}, BedrockAI, images.FalFlux),
+        ({"text_backend": "bedrock", "mock_ai": True}, MockAI, "mock"),
     ],
 )
 def test_build_ai(env, text_type, image_backend):

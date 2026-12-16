@@ -153,3 +153,106 @@ def test_adjust_only_for_drafts(client):
     post = to_pending(client)
     resp = client.post(f"/api/posts/{post['id']}/adjust", json={"instruction": "改短", "current": {}})
     assert resp.status_code == 409
+
+
+def test_adjust_bigger_font_at_max_says_so(client):
+    post = create_post(client)
+    body = {"instruction": "標題字放大", "current": {"title": "標題", "style": 0, "font": 44}}
+    data = client.post(f"/api/posts/{post['id']}/adjust", json=body).json()
+    assert "font" not in data and "最大" in data["reply"]
+
+
+def test_adjust_drops_no_op_style_and_font(client, services, monkeypatch):
+    from app.schemas import Adjustment
+
+    post = create_post(client)
+    monkeypatch.setattr(services.ai, "adjust", lambda body, language="zh": Adjustment(reply="好", style=2, font=30))
+    body = {"instruction": "換一個配色", "current": {"style": 2, "font": 30}}
+    assert client.post(f"/api/posts/{post['id']}/adjust", json=body).json() == {"reply": "好"}
+
+
+# ---------------------------------------------------------------- progress across instances (AWS Lambda)
+def test_generation_saves_each_step_to_the_database_and_clears_it(services):
+    post = _generating_post(services)
+    saved: list[dict] = []
+    original = services.repo.update_post
+
+    def spy(user_id, post_id, changes, expected=None):
+        if changes.get("generation_progress"):
+            saved.append(dict(changes["generation_progress"]))
+        return original(user_id, post_id, changes, expected)
+
+    services.repo.update_post = spy
+    run_generation(services, USER, post["id"], design.resolve(None, None, None))
+    stages = [s["stage"] for s in saved]
+    assert [st for i, st in enumerate(stages) if i == 0 or st != stages[i - 1]] == ["copy", "card", "image", "save"]
+    assert saved[-1]["threads"]  # the finished Threads copy is saved before the card is made
+    final = services.repo.get_post(USER, post["id"])
+    assert final["status"] == "editing" and final["generation_progress"] is None
+
+
+def test_generation_stops_when_another_instance_cancelled(services):
+    post = _generating_post(services)
+    services.repo.update_post(USER, post["id"], {"status": "generation_failed"})  # 「停止」 elsewhere
+    run_generation(services, USER, post["id"], design.resolve(None, None, None))
+    assert services.repo.get_post(USER, post["id"])["status"] == "generation_failed"
+
+
+def test_generation_without_progress_column_still_works(services, monkeypatch):
+    monkeypatch.setattr(services.repo, "supports_generation_progress", lambda: False)
+    post = _generating_post(services)
+    run_generation(services, USER, post["id"], design.resolve(None, None, None))
+    final = services.repo.get_post(USER, post["id"])
+    assert final["status"] == "editing" and "generation_progress" not in final
+
+
+def test_stream_shows_steps_saved_by_another_instance(client, services, monkeypatch):
+    """No live entry in this process (the job ran elsewhere): steps come from the database."""
+    post = _generating_post(services)
+    frames = [
+        {"stage": "copy", "threads": "第一"},
+        {"stage": "copy", "threads": "第一行"},
+        {"stage": "card", "threads": "第一行完成"},
+        {"stage": "image", "threads": "第一行完成"},
+    ]
+    original = services.repo.get_post
+    calls = {"n": 0}
+
+    def fake_get(user_id, post_id):
+        row = original(user_id, post_id)
+        n = calls["n"]
+        calls["n"] += 1
+        if row and n >= 1:  # call 0 is the ownership check
+            if n - 1 < len(frames):
+                row = {**row, "generation_progress": frames[n - 1]}
+            else:
+                row = {**row, "status": "editing"}
+        return row
+
+    monkeypatch.setattr(services.repo, "get_post", fake_get)
+    monkeypatch.setattr("app.routers.posts.asyncio.sleep", lambda s: _no_wait())
+    events = _sse_events(client.get(f"/api/posts/{post['id']}/stream").text)
+    progress = [data for name, data in events if name == "progress"]
+    assert [p["stage"] for p in progress] == ["copy", "copy", "card", "image"]
+    assert progress[1]["threads"] == "第一行"
+    assert events[-1][0] == "done"
+
+
+async def _no_wait():
+    return None
+
+
+def test_regenerate_clears_the_previous_runs_steps(client, services):
+    post = create_post(client)
+    services.repo.update_post(USER, post["id"], {"generation_progress": {"stage": "save", "threads": "舊的"}})
+    seen = []
+    original = services.repo.update_post
+
+    def spy(user_id, post_id, changes, expected=None):
+        if changes.get("status") == "generating":
+            seen.append(changes.get("generation_progress", "missing"))
+        return original(user_id, post_id, changes, expected)
+
+    services.repo.update_post = spy
+    assert client.post(f"/api/posts/{post['id']}/generate", json={"mode": "short"}).status_code == 202
+    assert seen == [None]

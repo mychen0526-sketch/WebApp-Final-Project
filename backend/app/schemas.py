@@ -11,7 +11,7 @@ Platform = Literal["threads", "instagram", "linkedin"]
 PLATFORMS: tuple[str, ...] = ("threads", "instagram", "linkedin")
 ImageSource = Literal["generated", "uploaded", "exported", "template", "reference"]
 LayoutName = Literal["top", "bottom", "center", "left"]
-VisualStyle = Literal["abstract", "isometric", "geometric", "editorial"]
+VisualStyle = Literal["abstract", "isometric", "geometric", "editorial", "photo"]
 # How a real (news) picture found by search is used on the card:
 #   photo — the photo itself is the background (credited on the card)
 #   blend — FLUX image-to-image restyles the photo into the post's look (keeps its composition)
@@ -50,7 +50,7 @@ class Adjustment(BaseModel):
     threads: str | None = Field(default=None, max_length=5000)
     instagram: str | None = Field(default=None, max_length=5000)
     linkedin: str | None = Field(default=None, max_length=5000)
-    style: int | None = Field(default=None, ge=0, le=3)
+    style: int | None = Field(default=None, ge=0, le=4)
     font: int | None = Field(default=None, ge=24, le=44)
 
 
@@ -62,7 +62,8 @@ class Position(BaseModel):
 class TextElement(BaseModel):
     type: Literal["text"] = "text"
     textType: Literal["headline", "highlight", "description"]
-    text: str = Field(min_length=1, max_length=60)
+    # BellD 編輯風 writes a one- or two-sentence description, longer than the classic card's lines
+    text: str = Field(min_length=1, max_length=160)
     position: Position
     fontSize: int
     fontFamily: str
@@ -80,13 +81,26 @@ class Reference(BaseModel):
     published: str | None = Field(default=None, max_length=60)
     summary: str = Field(default="", max_length=1500)
     image_url: str | None = Field(default=None, max_length=2000)
+    # When the picture does not come from the article itself (Newsio has no pictures, so the user
+    # picks a keyword stock photo): its credit ("<photographer> · Pixabay") and photo page.
+    image_source: str = Field(default="", max_length=120)
+    image_page: str | None = Field(default=None, max_length=2000)
+    # Newsio's own impact rating of the story (analysis.impact.level, 1–6); None when unrated.
+    impact_level: int | None = Field(default=None, ge=1, le=6)
 
-    @field_validator("url", "image_url")
+    @field_validator("url", "image_url", "image_page")
     @classmethod
     def _http(cls, value: str | None) -> str | None:
         if value is not None and not value.startswith(("http://", "https://")):
             raise ValueError("只接受 http(s) 網址")
         return value
+
+
+class PicturesIn(BaseModel):
+    query: str = Field(max_length=200)
+    limit: int = Field(default=12, ge=1, le=30)
+
+    _query = field_validator("query")(_strip_required)
 
 
 class ResearchIn(BaseModel):
@@ -106,7 +120,7 @@ class CandidatesIn(BaseModel):
 
 class DesignOptions(BaseModel):
     layout: LayoutName | None = None
-    style: int | None = Field(default=None, ge=0, le=3)
+    style: int | None = Field(default=None, ge=0, le=4)
     visual_style: VisualStyle | None = None
     # A user's own background template (GET /api/templates). When set, the AI image step is
     # skipped and the template is used as the card background. Send null to drop it on regenerate.
@@ -146,9 +160,9 @@ class AdjustCurrent(BaseModel):
     threads: str = Field(default="", max_length=5000)
     instagram: str = Field(default="", max_length=5000)
     linkedin: str = Field(default="", max_length=5000)
-    style: int = Field(default=0, ge=0, le=3)
+    style: int = Field(default=0, ge=0, le=4)
     font: int = Field(default=30, ge=12, le=60)
-    palettes: list[str] = Field(default_factory=list, max_length=4)
+    palettes: list[str] = Field(default_factory=list, max_length=5)
 
 
 class AdjustIn(BaseModel):
@@ -229,6 +243,9 @@ class SettingsIn(BaseModel):
     sensitive_words: list[str] | None = Field(default=None, max_length=200)
     # 偏好設定 → 預設發布目的地
     default_platforms: list[Platform] | None = None
+    # 品牌版型 → the card style (STYLES / design.COLOR_SCHEMES index) and copy language new posts start with
+    card_style: int | None = Field(default=None, ge=0, le=4)
+    default_language: Language | None = None
 
     @field_validator("default_platforms")
     @classmethod

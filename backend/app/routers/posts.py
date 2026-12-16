@@ -19,6 +19,7 @@ from ..schemas import (
     FeedbackIn,
     PostCreate,
     PostPatch,
+    Reference,
     RegenerateIn,
     RetryIn,
     ScheduleIn,
@@ -26,6 +27,7 @@ from ..schemas import (
 )
 from ..services import design, safety
 from ..services.ai import AIError
+from ..services.generation import INSTAGRAM_MAX_CHARS, THREADS_MAX_CHARS, reattach_source
 from ..services.publishing import caption_for, unverifiable_uncertain
 from ..services.storage import image_path
 from ..services.uploads import read_image
@@ -111,10 +113,13 @@ def _design_from(services: Services, user_id: str, post: dict, body) -> dict:
     else:
         reference = canvas.get("reference")
     image_mode = body.image_mode or (canvas.get("image_mode") if canvas.get("image_mode") in ("photo", "blend") else None)
+    style = body.style if body.style is not None else canvas.get("style")
+    # a new card style brings its own default picture style (BellD 編輯風 → photo-like)
+    kept_visual = canvas.get("visual_style") if style == canvas.get("style") else None
     choice = design.resolve(
         body.layout or canvas.get("layout"),
-        body.style if body.style is not None else canvas.get("style"),
-        body.visual_style or canvas.get("visual_style"),
+        style,
+        body.visual_style or kept_visual,
         image_mode,
         reference,
     )
@@ -245,6 +250,8 @@ def regenerate(
     post = _get(services, user_id, post_id)
     require(post, "regenerate")
     changes: dict = {"status": Status.GENERATING.value, "generation_error": None}
+    if services.repo.supports_generation_progress():
+        changes["generation_progress"] = None  # the previous run's steps must not show
     if body.selected:
         changes["selected_prompt"] = body.selected.model_dump()
     choice = _design_from(services, user_id, post, body)
@@ -285,6 +292,7 @@ async def stream(post_id: str, user_id: str = Depends(get_current_user), service
 
     async def events():
         last = -1
+        last_saved = None
         started = time.monotonic()
         tick = 0
         while time.monotonic() - started < STREAM_LIMIT_SECONDS:
@@ -293,13 +301,19 @@ async def stream(post_id: str, user_id: str = Depends(get_current_user), service
                 last = item.version
                 yield _sse("progress", {"stage": item.stage, "threads": item.threads})
             settled = item is not None and (item.done or item.cancelled)
-            # no live entry (another worker / restart): fall back to checking the database every ~2 s
-            if settled or tick % 13 == 0:
+            # No live entry here (on AWS Lambda the job runs in another instance; or another worker /
+            # a restart): read the status and the saved progress from the database every ~1 s.
+            # With a live entry the database is only checked every ~2 s, for the final status.
+            if settled or tick % (13 if item else 6) == 0:
                 post = await run_in_threadpool(services.repo.get_post, user_id, post_id)
                 if not post or post["status"] != Status.GENERATING:
                     detail = await run_in_threadpool(_detail, services, post) if post else None
                     yield _sse("done", {"post": detail})
                     return
+                saved = post.get("generation_progress")
+                if item is None and isinstance(saved, dict) and saved != last_saved:
+                    last_saved = saved
+                    yield _sse("progress", {"stage": saved.get("stage") or "copy", "threads": saved.get("threads") or ""})
             if tick % 100 == 99:
                 yield ": ping\n\n"  # keep proxies from closing an idle connection
             tick += 1
@@ -328,7 +342,28 @@ def adjust(
         result = services.ai.adjust(body, post_language(post))
     except AIError as exc:
         raise GenerationFailed(str(exc)) from exc
-    return result.model_dump(exclude_none=True)
+    out = result.model_dump(exclude_none=True)
+    # "changing" the palette or font size to what it already is would show as a change that does nothing
+    for field in ("style", "font"):
+        if field in out and out[field] == getattr(body.current, field):
+            del out[field]
+    # the model may drop or reword the Newsio end block (Nova on Bedrock always drops it): put it back
+    canvas = post.get("canvas_json") or {}
+    reference = _reference_of(canvas)
+    limits = {"threads": THREADS_MAX_CHARS, "instagram": INSTAGRAM_MAX_CHARS, "linkedin": None}
+    for field, limit in limits.items():
+        if field in out:
+            out[field] = reattach_source(
+                out[field], getattr(body.current, field), reference, limit, post_language(post)
+            )
+    return out
+
+
+def _reference_of(canvas: dict) -> Reference | None:
+    try:
+        return Reference.model_validate(canvas["reference"]) if canvas.get("reference") else None
+    except ValueError:
+        return None
 
 
 @router.patch("/{post_id}")

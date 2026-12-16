@@ -85,3 +85,58 @@ def test_rap_stream_reads_openai_style_chunks(monkeypatch):
     assert sent["stream"] is True
     assert captions.threads == "第一行\n第二行"
     assert len(seen) == len(chunks) and seen[-1] == reply
+
+
+class _FakeBedrock:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.calls: list[tuple[str, dict]] = []
+
+    def converse(self, **request):
+        self.calls.append(("converse", request))
+        return {"output": {"message": {"role": "assistant", "content": [{"text": self.text}]}}}
+
+    def converse_stream(self, **request):
+        self.calls.append(("converse_stream", request))
+        chunks = [self.text[i : i + 5] for i in range(0, len(self.text), 5)]
+        events = [{"messageStart": {"role": "assistant"}}]
+        events += [{"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": c}}} for c in chunks]
+        events += [{"messageStop": {"stopReason": "end_turn"}}]
+        return {"stream": iter(events)}
+
+
+def test_bedrock_candidates_parse_fenced_json():
+    reply = "當然可以！\n```json\n" + json.dumps(
+        [{"title": f"t{i}", "angle": "a", "hook": "h"} for i in range(3)], ensure_ascii=False
+    ) + "\n```\n補充說明：..."
+    fake = _FakeBedrock(reply)
+    bedrock = ai.BedrockAI("global.amazon.nova-2-lite-v1:0", client=fake)
+    result = bedrock.candidates("目標", None)
+    assert [c.title for c in result] == ["t0", "t1", "t2"]
+    kind, request = fake.calls[0]
+    assert kind == "converse" and request["modelId"] == "global.amazon.nova-2-lite-v1:0"
+    assert request["inferenceConfig"]["maxTokens"] == 4096
+
+
+def test_bedrock_stream_reports_partial_text():
+    reply = json.dumps({"threads": "第一行", "instagram": "IG", "linkedin": "LI"}, ensure_ascii=False)
+    fake = _FakeBedrock(reply)
+    seen = []
+    captions = ai.BedrockAI("m", client=fake).captions(
+        "目標", None, None, Candidate(title="t", angle="a", hook="h"), on_text=seen.append
+    )
+    assert fake.calls[0][0] == "converse_stream"
+    assert captions.threads == "第一行" and seen[-1] == reply
+
+
+def test_bedrock_errors_become_ai_errors():
+    class Broken:
+        def converse(self, **request):
+            raise RuntimeError("AccessDeniedException: not allowed")
+
+    try:
+        ai.BedrockAI("m", client=Broken()).candidates("目標", None)
+    except ai.AIError as exc:
+        assert "Bedrock" in str(exc)
+    else:
+        raise AssertionError("expected AIError")

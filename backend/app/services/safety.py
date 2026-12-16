@@ -50,4 +50,10 @@ def post_text(post: dict) -> str:
     for element in canvas.get("texts") or []:
         if isinstance(element, dict) and element.get("textType", "headline") in RENDERED_TEXT_TYPES:
             parts.append(str(element.get("text") or ""))
+    # The editor draws the card (and the exported image) from canvas_json.ui: the full 圖卡標題 /
+    # 圖卡副標 as typed, even when there is no highlight element or it was cut to 60 characters.
+    ui = canvas.get("ui") if isinstance(canvas.get("ui"), dict) else {}
+    for key in ("title", "subtitle"):
+        if isinstance(ui.get(key), str):
+            parts.append(ui[key])
     return "\n".join(parts)

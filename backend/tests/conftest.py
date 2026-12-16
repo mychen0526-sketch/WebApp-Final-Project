@@ -7,6 +7,7 @@ from app.main import create_app
 from app.repo.memory_repo import MemoryRepo
 from app.services.ai import MockAI
 from app.services.platforms.mock import MockPublisher
+from app.services.pictures import MockPictures
 from app.services.research import MockResearch
 from app.services.webfetch import FetchError, Fetched
 from app.services.storage import MemoryStorage
@@ -66,6 +67,7 @@ def services() -> Services:
         ai=MockAI(),
         publishers={p: MockPublisher(p) for p in ("threads", "instagram", "linkedin")},
         research=MockResearch(),
+        pictures=MockPictures(),
         fetcher=FakeFetcher(),
     )
 
